@@ -27,7 +27,7 @@ ESP32 とブラウザ（smabo-web）はスマホにつなぎます。
 |-----------|------------|------|
 | `smabo_interfaces` | ament_cmake | カスタムメッセージ（`WheelVel.msg` = left/right/dt）とサービス（`GetFile.srv` = URDF / SRDF / メッシュの取得） |
 | `smabo_ros_bridge` | ament_python | `hub_bridge`（smabo-app のサーバー ⇄ ROS 2。下記「smabo-app とのつなぎ方」）。送信元 prefix とトピックの表 `protocol_gen.py`（smabo-protocol の `gen.py` が生成） |
-| `smabo_ros`  | ament_python | `odom_node`（`/wheel_vel`→`/odom`+tf）、`servo_trajectory_bridge`（MoveIt の FollowJointTrajectory→`/servo/command`）、`webrtc_camera_node`（smabo-app の WebRTC 映像を終端し `sensor_msgs/Image`＝`/camera/image_raw` を publish）、`robot_model_server`（URDF / SRDF / メッシュを `/smabo/get_file` で rosbridge クライアントへ提供）、`relays.launch.py`（送信元 prefix 剥がし） |
+| `smabo_ros`  | ament_python | `odom_node`（smabo-app の `/odom` を ROS の時刻に直して `/odom`+tf）、`servo_trajectory_bridge`（MoveIt の FollowJointTrajectory→`/servo/command`）、`webrtc_camera_node`（smabo-app の WebRTC 映像を終端し `sensor_msgs/Image`＝`/camera/image_raw` を publish）、`robot_model_server`（URDF / SRDF / メッシュを `/smabo/get_file` で rosbridge クライアントへ提供）、`relays.launch.py`（送信元 prefix 剥がし） |
 | `smabo_description` | ament_cmake | URDF/xacro ロボットモデル。smabo-hardware の STEP から生成したメッシュ（`scripts/split_smabo_meshes.py`）。共通の `base_link` に arm / hand / breadboard / tt_motor / neck を xacro 引数で取り付け |
 | `smabo_moveit_config` | ament_cmake | MoveIt2 設定（SRDF は xacro。`arm` グループ＝`arm_joint_1..3`（位置のみの IK）、`gripper`＝`arm_joint_4`、`head`＝`head_pan`（`mount:=neck` 時）） |
 | `smabo_navigation` | ament_cmake | Nav2 設定（costmap は `/scan`、AMCL/SLAM、プレースホルダ地図）。`nav_manager`（SLAM↔AMCL 切替・地図保存）は `smabo_ros` |
@@ -46,13 +46,14 @@ flowchart TB
   subgraph ros["🤖 smabo-ros（PC・ROS 2）"]
     hb["hub_bridge<br/>smabo_ros_bridge"]
     relays["relays<br/>/esp32・/app → canonical 名"]
-    odom["odom_node<br/>/wheel_vel → /odom (+tf)"]
+    odom["odom_node<br/>smabo-app の /odom → ROS の時刻 (+tf)"]
     cam["webrtc_camera_node<br/>→ /camera/image_raw"]
     mm["mode_manager<br/>nav・plan のどちらか一方を起動・停止"]
     nav["Nav2<br/>/odom + /scan → /cmd_vel"]
     plan["MoveIt2 → servo_trajectory_bridge<br/>→ /servo/command"]
     rb["rosbridge_suite :9090"]
-    hb --> relays --> odom
+    hb --> relays
+    hb --> odom
     mm -->|nav| nav
     mm -->|plan| plan
   end
@@ -79,8 +80,8 @@ flowchart TB
 > （`/webrtc/offer`・`/webrtc/answer`・`/webrtc/app_ice`）だけが小さい JSON として smabo-app と
 > `hub_bridge` を通ります。
 
-`hub_url` を空にすると `hub_bridge` は起動せず、これまでどおり ESP32 や smabo-web が
-rosbridge（:9090）に直接つなぐ構成でも使えます。
+smabo-ros は、いつも smabo-app を通してロボットにつなぎます。`hub_url` を空にすると `hub_bridge` は起動せず、
+ロボットのトピックは ROS 2 に入りません。
 
 ### トピック対応表
 
@@ -89,7 +90,8 @@ rosbridge（:9090）に直接つなぐ構成でも使えます。
 
 | 送信元（prefix 付き） | canonical | 処理 |
 |---|---|---|
-| `/esp32/wheel_vel` | `/wheel_vel` | `odom_node` が積分 → `/odom` |
+| `/esp32/wheel_vel` | `/wheel_vel` | 車輪の速さ（オドメトリの計算は smabo-app が行います） |
+| `/server/odom` | — | smabo-app が計算した `/odom`。`odom_node` が ROS の時刻に直して `/odom` と TF を出します |
 | `/esp32/scan` | `/scan` | Nav2 costmap・SLAM の入力（LD06 はマイコン直結） |
 | `/esp32/joint_states` | `/joint_states` | RSP / MoveIt の現在状態 |
 | `/web/cmd_vel` | `/cmd_vel` | 手動テレオペ（Nav2 も `/cmd_vel` を出力） |
@@ -231,9 +233,11 @@ ros2 launch smabo_ros camera.launch.py           # カメラ（/camera/image_raw
 `webrtc_camera_node` の `capture_fps`（既定 30、1〜30）で、`/camera/image_raw` に出す頻度を変えられます
 （`camera.launch.py capture_fps:=10`）。smabo-app は、ブリッジがつながっていて、設定（カメラ）の「外部に送信するデータ」で「映像」がオンのときだけ映像を送ります。
 
-`odom_node` の積分は `smabo_ros/odometry_core.py`（以前の Python のサーバーから移したもの）で行います。
-パラメータは従来どおり（`wheel_separation`・`odom_frame`/`base_frame`・
-`publish_tf`・`input_topic`/`output_topic`・共分散対角）。入力は `smabo_interfaces/msg/WheelVel`。
+オドメトリ（車輪の速さから位置と向きを出す計算）は smabo-app だけが行います。車輪の間隔などの値は、
+smabo-app が ESP32 の設定から受け取ります。`hub_bridge` はその `/odom` を `/server/odom` として ROS 2 に入れ、
+`odom_node` が時刻を ROS の時刻に付け直して `/odom` と `odom → base_link` の TF を出します
+（Nav2・SLAM・AMCL は ROS の時刻で TF とデータを突き合わせるため）。
+パラメータは `publish_tf`・`input_topic`（既定 `server/odom`）・`output_topic`（既定 `odom`）。
 
 ## モード（ナビゲーション / 動作計画）
 
@@ -321,8 +325,8 @@ ros2 topic list     # /odom, /scan, /cmd_vel, /joint_states, /map ...
 
 # 2) sim で odom/costmap（別端末でダミー入力）
 ros2 launch smabo_bringup bringup.launch.py mode:=plan sim:=true
-ros2 topic pub -r 20 /esp32/wheel_vel smabo_interfaces/msg/WheelVel \
-  '{left: 0.1, right: 0.1, dt: 0.05}'      # → /odom が動く
+ros2 topic pub -r 20 /server/odom nav_msgs/msg/Odometry \
+  '{header: {frame_id: odom}, child_frame_id: base_link, pose: {pose: {position: {x: 0.5}, orientation: {w: 1.0}}}}'   # → /odom と TF が出る
 ros2 topic echo /odom
 
 # 3) MoveIt 実行が /servo/command を出すか
@@ -336,7 +340,7 @@ cd ../smabo-web && npm install && npm run dev   # Navigation / Motion Plan タ�
 
 ## 設計メモ
 
-- 積分ロジックは、以前の Python のサーバーの `Odometry` を `smabo_ros/odometry_core.py` に移したもの。
+- オドメトリの計算は smabo-app（`packages/smabo_hub/lib/src/odometry.dart`）の1か所だけ。smabo-ros は時刻を付け直すだけです。
 - 送信元 prefix の定義は **`smabo_ros_bridge.protocol_gen`** に集約し、ここの `relays.launch.py` が
   `topic_tools relay` で同じ対応を ROS 側に展開（twist_mux/remap 移行の素地）。
 - `servo_trajectory_bridge` は MoveIt の `FollowJointTrajectory`（arm・gripper の 2 アクション）を
