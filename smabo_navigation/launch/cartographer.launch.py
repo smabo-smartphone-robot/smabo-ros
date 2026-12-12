@@ -1,6 +1,6 @@
 """Cartographer 2D SLAM: /scan + /odom -> /map, map -> odom.
 
-Run by smabo_brain_ros/nav_manager in "mapping" mode (one child process, so it
+Run by smabo_ros/nav_manager in "mapping" mode (one child process, so it
 stops both nodes together). Configuration: config/cartographer_2d.lua.
 
   ros2 launch smabo_navigation cartographer.launch.py [resolution:=0.05]

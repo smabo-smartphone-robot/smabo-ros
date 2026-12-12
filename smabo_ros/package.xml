@@ -1,9 +1,9 @@
 <?xml version="1.0"?>
 <?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
 <package format="3">
-  <name>smabo_brain_ros</name>
+  <name>smabo_ros</name>
   <version>0.2.0</version>
-  <description>ROS 2 wrapper around smabo-brain: reuses brain's pure logic (odometry) as ROS nodes.</description>
+  <description>smabo-ros nodes: odometry, MoveIt to /servo/command, the phone's camera, the robot model, modes and prefix relays.</description>
   <maintainer email="daigaku.robot@gmail.com">smabo</maintainer>
   <license>MIT</license>
 
@@ -23,8 +23,8 @@
   <exec_depend>smabo_interfaces</exec_depend>
   <exec_depend>ament_index_python</exec_depend>
 
-  <!-- Python logic dependency 'brain' (smabo-brain) is not a ROS package;
-       install it via pip or PYTHONPATH (see README). -->
+  <!-- protocol tables (relays.launch.py, protocol_node) -->
+  <exec_depend>smabo_ros_bridge</exec_depend>
 
   <test_depend>ament_copyright</test_depend>
   <test_depend>ament_flake8</test_depend>

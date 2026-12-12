@@ -5,7 +5,7 @@ from launch_ros.actions import Node
 def generate_launch_description():
     return LaunchDescription([
         Node(
-            package="smabo_brain_ros",
+            package="smabo_ros",
             executable="odom_node",
             name="odom",
             output="screen",

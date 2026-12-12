@@ -2,10 +2,12 @@
 
 Composes, in one place:
   - robot_state_publisher (smabo_description)         → static TF + URDF
-  - odom_node (smabo_brain_ros)                       → /wheel_vel -> /odom + tf
-  - prefix relays (smabo_brain_ros)                   → /web,/esp32,/app -> canonical
-  - rosbridge_suite                                   → WS<->ROS2 for web/app/esp32
-  - mode_manager (smabo_brain_ros)                    → starts / stops one of these on request
+  - odom_node (smabo_ros)                       → /wheel_vel -> /odom + tf
+  - hub_bridge (smabo_ros_bridge)                     → smabo-app's hub on the phone <-> ROS 2
+                                                        (the robot's topics in, /cmd_vel etc. out)
+  - prefix relays (smabo_ros)                   → /web,/esp32,/app -> canonical
+  - rosbridge_suite                                   → WS<->ROS2 for smabo-web's Nav / Motion Plan
+  - mode_manager (smabo_ros)                    → starts / stops one of these on request
                                                         from smabo-web (Navigation / Motion Plan
                                                         tabs), switching the URDF to its robot:
       nav   nav.launch.py: Nav2 servers + nav_manager → /odom,/scan -> /cmd_vel; nav_manager
@@ -13,9 +15,11 @@ Composes, in one place:
                                                         map) at runtime from smabo-web's Nav tab
       plan  plan.launch.py: MoveIt2 move_group +
             servo_trajectory_bridge                   → arm planning -> /servo/command
-  - robot_model_server (smabo_brain_ros)              → URDF / SRDF / meshes for smabo-web (/smabo/get_file)
-  - vision (webrtc_camera + image_processor + policies)→ WebRTC video -> detections -> behaviours
-  - speech_recognizer                                 → /speech/audio (STT) -> /speech/recognized
+  - robot_model_server (smabo_ros)              → URDF / SRDF / meshes for smabo-web (/smabo/get_file)
+  - webrtc_camera (smabo_ros)                   → the phone's camera -> /camera/image_raw
+                                                        (image processing itself runs in smabo-app;
+                                                        /camera/image_raw and /speech/audio are there
+                                                        for your own nodes)
 
 Arguments:
   mode         (none)  start this mode right away: none | nav | plan. Either way
@@ -35,10 +39,9 @@ Arguments:
                TT-motor robot, navigating from where it started (no map, no SLAM).
   maps_dir     where maps are saved / listed (default: $SMABO_MAPS_DIR, else
                ~/smabo-maps; docker-compose mounts the host's ~/smabo-maps).
-  use_vision   (true)  start the vision pipeline (webrtc_camera ingests the
-               smabo-app WebRTC video as /camera/image_raw, then detection).
-  use_speech   (true)  start speech_recognizer (/speech/audio -> STT ->
-               /speech/recognized).
+  hub_url      ws://<phone>:9090/ of smabo-app's hub. Empty (default): no bridge;
+               the devices connect to rosbridge as before.
+  use_camera   (true)  start webrtc_camera (/camera/image_raw).
   use_rosbridge(true)  start rosbridge_suite.
   rosbridge_port (9090).
   arm / hand / breadboard (true|false), mount (none|tt_motor|dg01d_e|neck)
@@ -53,7 +56,7 @@ from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
 from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
-from launch.substitutions import LaunchConfiguration
+from launch.substitutions import LaunchConfiguration, PythonExpression
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 
@@ -61,22 +64,23 @@ from launch_ros.parameter_descriptions import ParameterValue
 def generate_launch_description():
     sim = LaunchConfiguration("sim")
     slam = LaunchConfiguration("slam")
-    use_vision = LaunchConfiguration("use_vision")
-    use_speech = LaunchConfiguration("use_speech")
+    use_camera = LaunchConfiguration("use_camera")
+    hub_url = LaunchConfiguration("hub_url")
     use_rosbridge = LaunchConfiguration("use_rosbridge")
     rosbridge_port = LaunchConfiguration("rosbridge_port")
     model_args = {k: LaunchConfiguration(k) for k in ("arm", "hand", "breadboard", "mount")}
 
-    brain_ros = get_package_share_directory("smabo_brain_ros")
+    nodes_pkg = get_package_share_directory("smabo_ros")
     description = get_package_share_directory("smabo_description")
     bringup = get_package_share_directory("smabo_bringup")
+    ros_bridge = get_package_share_directory("smabo_ros_bridge")
 
     return LaunchDescription([
         DeclareLaunchArgument("sim", default_value="false"),
         DeclareLaunchArgument("slam", default_value="false"),
         DeclareLaunchArgument("mode", default_value="none"),
-        DeclareLaunchArgument("use_vision", default_value="true"),
-        DeclareLaunchArgument("use_speech", default_value="true"),
+        DeclareLaunchArgument("use_camera", default_value="true"),
+        DeclareLaunchArgument("hub_url", default_value=""),
         DeclareLaunchArgument("use_rosbridge", default_value="true"),
         DeclareLaunchArgument("rosbridge_port", default_value="9090"),
         DeclareLaunchArgument("map", default_value=""),
@@ -98,14 +102,23 @@ def generate_launch_description():
         # --- odometry: /wheel_vel -> /odom + tf ---
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource(
-                os.path.join(brain_ros, "launch", "odom.launch.py")
+                os.path.join(nodes_pkg, "launch", "odom.launch.py")
             ),
+        ),
+
+        # --- the phone's hub <-> ROS 2 ---
+        IncludeLaunchDescription(
+            PythonLaunchDescriptionSource(
+                os.path.join(ros_bridge, "launch", "bridge.launch.py")
+            ),
+            launch_arguments={"hub_url": hub_url}.items(),
+            condition=IfCondition(PythonExpression(["'", hub_url, "' != ''"])),
         ),
 
         # --- prefix relays: /web,/esp32,/app -> canonical ---
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource(
-                os.path.join(brain_ros, "launch", "relays.launch.py")
+                os.path.join(nodes_pkg, "launch", "relays.launch.py")
             ),
         ),
 
@@ -121,7 +134,7 @@ def generate_launch_description():
         # --- mode manager: starts / stops nav (nav.launch.py) or plan (plan.launch.py)
         #     on request from smabo-web, switching the URDF to that mode's robot ---
         Node(
-            package="smabo_brain_ros",
+            package="smabo_ros",
             executable="mode_manager",
             name="mode_manager",
             output="screen",
@@ -135,9 +148,9 @@ def generate_launch_description():
             }],
         ),
 
-        # --- protocol check (/brain/info for clients, /hello from them) ---
+        # --- protocol check (/server/info for clients, /hello from them) ---
         Node(
-            package="smabo_brain_ros",
+            package="smabo_ros",
             executable="protocol_node",
             name="protocol_node",
             output="screen",
@@ -146,26 +159,18 @@ def generate_launch_description():
 
         # --- robot model server (URDF / SRDF / meshes over rosbridge for smabo-web) ---
         Node(
-            package="smabo_brain_ros",
+            package="smabo_ros",
             executable="robot_model_server",
             name="robot_model_server",
             output="screen",
             condition=IfCondition(use_rosbridge),
         ),
 
-        # --- vision: webrtc_camera (WebRTC video -> /camera/image_raw) + detection + policies ---
+        # --- camera: the phone's WebRTC video -> /camera/image_raw ---
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource(
-                os.path.join(brain_ros, "launch", "vision.launch.py")
+                os.path.join(nodes_pkg, "launch", "camera.launch.py")
             ),
-            condition=IfCondition(use_vision),
-        ),
-
-        # --- speech: /speech/audio (STT) -> /speech/recognized ---
-        IncludeLaunchDescription(
-            PythonLaunchDescriptionSource(
-                os.path.join(brain_ros, "launch", "speech.launch.py")
-            ),
-            condition=IfCondition(use_speech),
+            condition=IfCondition(use_camera),
         ),
     ])

@@ -44,7 +44,7 @@ class RobotModelServer(Node):
             self.create_subscription(
                 String, topic, lambda m, t=topic: self._docs.__setitem__(t, m.data), latched)
         self.create_service(GetFile, "smabo/get_file", self._on_get_file)
-        self.get_logger().info("smabo-brain-ros robot_model_server started (/smabo/get_file)")
+        self.get_logger().info("smabo-ros robot_model_server started (/smabo/get_file)")
 
     def _on_get_file(self, req, res):
         uri = req.uri.strip()

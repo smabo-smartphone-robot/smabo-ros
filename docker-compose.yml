@@ -3,20 +3,21 @@
 #   docker compose build
 #   docker compose up
 #
-# rosbridge is exposed on :9090 (host networking) — point smabo-web / the ESP32
-# at ws://<this-host>:9090. The two sibling repos are mounted for live editing;
-# the entrypoint rebuilds the workspace if needed.
+# rosbridge is exposed on :9090 (host networking) for smabo-web's Navigation /
+# Motion Plan tabs. To join the phone's hub, pass its address:
+#   docker compose run --rm smabo-ros ros2 launch smabo_bringup bringup.launch.py hub_url:=ws://<phone>:9090/
+# This repo is mounted for live editing; the entrypoint rebuilds the workspace
+# if needed.
 services:
   smabo-ros:
     build:
       context: .
       dockerfile: docker/Dockerfile
-    image: smabo-brain-ros:humble
+    image: smabo-ros:humble
     network_mode: host          # rosbridge :9090 + DDS discovery on the LAN
     environment:
       - ROS_DOMAIN_ID=0
       - SMABO_WS=/opt/smabo_ws
-      - SMABO_BRAIN_DIR=/opt/smabo-brain
       # WebRTC: try ICE paths on this network first. 192.168.64.0/24 is Docker
       # Desktop's (macOS) direct VM<->Mac link; without it ICE tends to pick a
       # path through Docker's NAT that drops after ~30 s. Harmless elsewhere
@@ -26,10 +27,9 @@ services:
       - SMABO_MAPS_DIR=/opt/smabo_maps
       # Fast DDS: UDPv4 only, no shared memory (a node could hang in publish();
       # see docker/fastdds_udp.xml)
-      - FASTRTPS_DEFAULT_PROFILES_FILE=/opt/smabo_ws/src/smabo-brain-ros/docker/fastdds_udp.xml
+      - FASTRTPS_DEFAULT_PROFILES_FILE=/opt/smabo_ws/src/smabo-ros/docker/fastdds_udp.xml
     volumes:
-      - ./:/opt/smabo_ws/src/smabo-brain-ros:rw
-      - ../smabo-brain:/opt/smabo-brain:rw
+      - ./:/opt/smabo_ws/src/smabo-ros:rw
       - ${HOME}/smabo-maps:/opt/smabo_maps:rw
     # default CMD launches bringup; override for sim/slam, e.g.:
     #   docker compose run --rm smabo-ros ros2 launch smabo_bringup bringup.launch.py sim:=true

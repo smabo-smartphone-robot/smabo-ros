@@ -107,7 +107,7 @@ def generate_launch_description():
         ),
         Node(
             condition=UnlessCondition(vio),
-            package="smabo_brain_ros",
+            package="smabo_ros",
             executable="nav_manager",
             name="nav_manager",
             output="screen",

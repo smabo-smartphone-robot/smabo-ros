@@ -37,7 +37,7 @@ def generate_launch_description():
         ),
         # MoveIt FollowJointTrajectory -> /servo/command
         Node(
-            package="smabo_brain_ros",
+            package="smabo_ros",
             executable="servo_trajectory_bridge",
             name="servo_trajectory_bridge",
             output="screen",

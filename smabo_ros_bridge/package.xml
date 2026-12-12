@@ -1,0 +1,24 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>smabo_ros_bridge</name>
+  <version>0.3.0</version>
+  <description>Connects smabo-app's hub (on the phone) to ROS 2: the robot's topics in, Nav2 / MoveIt 2 commands out.</description>
+  <maintainer email="daigaku.robot@gmail.com">smabo</maintainer>
+  <license>MIT</license>
+
+  <exec_depend>rclpy</exec_depend>
+  <!-- JSON <-> ROS message conversion (the same code rosbridge_server uses) -->
+  <exec_depend>rosbridge_library</exec_depend>
+  <exec_depend>python3-tornado</exec_depend>
+  <exec_depend>std_msgs</exec_depend>
+  <exec_depend>vision_msgs</exec_depend>
+  <exec_depend>audio_common_msgs</exec_depend>
+  <exec_depend>smabo_interfaces</exec_depend>
+
+  <test_depend>python3-pytest</test_depend>
+
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>

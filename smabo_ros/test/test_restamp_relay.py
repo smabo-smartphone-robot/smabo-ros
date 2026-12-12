@@ -1,7 +1,7 @@
-"""restamp_relay's clock mapping (needs rclpy importable): python3 -m pytest smabo_brain_ros/test"""
+"""restamp_relay's clock mapping (needs rclpy importable): python3 -m pytest smabo_ros/test"""
 import pytest
 
-from smabo_brain_ros.restamp_relay import ClockSync
+from smabo_ros.restamp_relay import ClockSync
 
 
 def test_phone_stamps_land_on_host_time_whatever_the_phone_clock():

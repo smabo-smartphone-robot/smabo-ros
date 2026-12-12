@@ -1,0 +1,145 @@
+"""What the bridge sends where: pure logic, no ROS (tested without ROS).
+
+The server in the phone (smabo-app, packages/smabo_hub) speaks a rosbridge v2
+JSON subset. The bridge connects to it as a program outside the phone (role
+``ext``): its own topics carry the ``/ext`` prefix, and the server sends it the
+robot's topics under their canonical names.
+
+Into ROS, each topic goes out under the name the device itself used to
+publish over rosbridge (``/esp32/scan``, ``/app/imu/data`` ...). That keeps the
+rest of smabo-ros unchanged: relays.launch.py strips the prefix, and
+restamp_relay picks the right clock by it, exactly as when the ESP32 and the
+phone connected to rosbridge directly.
+
+Out of ROS, the canonical topics the robot obeys (``/cmd_vel`` from Nav2,
+``/servo/command`` from MoveIt, ``/webrtc/answer`` from webrtc_camera_node ...)
+go to the hub as ``/ext/<topic>``.
+"""
+
+import json
+import time
+
+from .protocol_gen import (
+    EXTENSION_PREFIX,
+    EXTENSION_PUBLISH,
+    EXTENSION_SUBSCRIBE,
+    PROTOCOL_VERSION,
+    PUBLISH,
+    SOURCE_PREFIXES,
+)
+
+CLIENT = "smabo-ros-bridge"
+VERSION = "0.3.0"  # keep in step with setup.py / package.xml
+
+# Made by the server itself, not by a device: not put into ROS. odom_node
+# integrates /wheel_vel in ROS time instead, and /server/info is only logged.
+HUB_ONLY = frozenset({"/odom", "/server/info"})
+
+# How long a message put into ROS counts as ours when it comes back.
+ECHO_S = 2.0
+
+
+def _owner(topic: str) -> str | None:
+    """The client (app / esp32 / web) that publishes [topic], if one does."""
+    for client in ("esp32", "app", "web"):
+        if topic in PUBLISH.get(client, {}):
+            return client
+    return None
+
+
+def inbound_table() -> dict[str, tuple[str, str]]:
+    """canonical topic from the hub -> (ROS topic, message type)."""
+    out = {}
+    for topic, msg_type in EXTENSION_SUBSCRIBE.items():
+        if topic in HUB_ONLY:
+            continue
+        client = _owner(topic)
+        ros_topic = f"{SOURCE_PREFIXES[client]}{topic}" if client else topic
+        out[topic] = (ros_topic, msg_type)
+    return out
+
+
+def outbound_table() -> dict[str, str]:
+    """canonical ROS topic -> message type, sent to the hub as /ext<topic>."""
+    return {t: ty for t, ty in EXTENSION_PUBLISH.items() if t != "/hello"}
+
+
+def first_frames() -> list[dict]:
+    """What the bridge sends right after connecting.
+
+    The /ext advertise tells the hub this is the extension, and /hello reports
+    the protocol number.
+    """
+    frames = []
+    frames.append({"op": "advertise", "topic": f"{EXTENSION_PREFIX}/hello", "type": "std_msgs/msg/String"})
+    for topic, msg_type in outbound_table().items():
+        frames.append({"op": "advertise", "topic": f"{EXTENSION_PREFIX}{topic}", "type": msg_type})
+    frames.append(publish_frame("/hello", {"data": json.dumps(
+        {"protocol": PROTOCOL_VERSION, "client": CLIENT, "version": VERSION})}))
+    return frames
+
+
+def publish_frame(topic: str, msg: dict) -> dict:
+    return {"op": "publish", "topic": f"{EXTENSION_PREFIX}{topic}", "msg": msg}
+
+
+def parse(text: str) -> tuple[str, dict] | None:
+    """A publish frame from the hub -> (canonical topic, msg); else None."""
+    try:
+        frame = json.loads(text)
+    except ValueError:
+        return None
+    if not isinstance(frame, dict) or frame.get("op") != "publish":
+        return None
+    topic, msg = frame.get("topic"), frame.get("msg")
+    if not isinstance(topic, str) or not isinstance(msg, dict):
+        return None
+    return topic, msg
+
+
+class EchoGuard:
+    """Keeps a topic that goes both ways from coming straight back.
+
+    /speech/recognized goes both ways: the phone's text comes into ROS (as
+    /app/speech/recognized, which relays.launch.py turns into
+    /speech/recognized), and a ROS node may publish its own text there for
+    smabo-web. Without this, the bridge would send the phone's own text back
+    to the server, and smabo-web would show it twice.
+    """
+
+    def __init__(self, both_ways: set[str], clock=time.monotonic) -> None:
+        self._both = both_ways
+        self._clock = clock
+        self._seen: dict[str, list[tuple[float, str]]] = {}
+
+    def came_in(self, topic: str, msg: dict) -> None:
+        if topic in self._both:
+            now = self._clock()
+            seen = [(t, m) for t, m in self._seen.get(topic, []) if now - t < ECHO_S]
+            seen.append((now, json.dumps(msg, sort_keys=True)))
+            self._seen[topic] = seen
+
+    def is_echo(self, topic: str, msg: dict) -> bool:
+        """True (once) for a message that just came in on [topic]."""
+        seen = self._seen.get(topic)
+        if not seen:
+            return False
+        now, key = self._clock(), json.dumps(msg, sort_keys=True)
+        for i, (t, m) in enumerate(seen):
+            if m == key and now - t < ECHO_S:
+                del seen[i]
+                return True
+        return False
+
+
+def both_ways() -> set[str]:
+    """Topics the bridge both puts into ROS and sends back to the server."""
+    return set(inbound_table()) & set(outbound_table())
+
+
+def server_info(msg: dict) -> dict | None:
+    try:
+        info = json.loads(msg.get("data", ""))
+    except (TypeError, ValueError):
+        return None
+    return info if isinstance(info, dict) else None

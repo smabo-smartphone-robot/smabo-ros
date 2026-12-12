@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Source ROS + the smabo workspace, ensure brain is importable, then exec the
+# Source ROS + the smabo workspace, then exec the
 # command (default: ros2 launch smabo_bringup bringup.launch.py).
 set -e
 
@@ -18,8 +18,5 @@ if [ ! -f "${SMABO_WS}/install/setup.bash" ]; then
   colcon build --symlink-install
 fi
 source "${SMABO_WS}/install/setup.bash"
-
-# brain (smabo-brain pure logic) on PYTHONPATH as a fallback to the pip install.
-export PYTHONPATH="${SMABO_BRAIN_DIR}:${PYTHONPATH:-}"
 
 exec "$@"

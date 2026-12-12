@@ -1,4 +1,4 @@
-# Fetch a robot-model resource over rosbridge (served by smabo_brain_ros/robot_model_server).
+# Fetch a robot-model resource over rosbridge (served by smabo_ros/robot_model_server).
 #   uri: "robot_description" | "robot_description_semantic" | "package://<pkg>/<path>"
 #        (package:// is limited to mesh files under the package's share directory)
 string uri

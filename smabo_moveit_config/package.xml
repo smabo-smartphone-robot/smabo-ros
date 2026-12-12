@@ -5,7 +5,7 @@
   <version>0.2.0</version>
   <description>MoveIt2 configuration for the smabo servo arm (arm_joint_1..4).
     Plans for the `arm` group and executes via FollowJointTrajectory, which the
-    smabo_brain_ros servo_trajectory_bridge republishes as /servo/command.</description>
+    smabo_ros servo_trajectory_bridge republishes as /servo/command.</description>
   <maintainer email="daigaku.robot@gmail.com">smabo</maintainer>
   <license>MIT</license>
 

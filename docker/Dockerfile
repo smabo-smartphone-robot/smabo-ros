@@ -1,6 +1,6 @@
-# smabo-brain-ros ROS 2 environment: rosbridge + Nav2 + MoveIt2 + the smabo
-# workspace, with smabo-brain importable so the ROS nodes can reuse brain's
-# pure logic (odometry, topic prefixes).
+# smabo-ros ROS 2 environment: the bridge to smabo-app's hub, rosbridge (for
+# smabo-web's Nav / Motion Plan), Nav2, MoveIt2 and the smabo workspace.
+# Nothing from the earlier Python server is needed any more (it is archived).
 #
 # ros:humble (ros-base) is published for amd64 and arm64, so on an Apple Silicon
 # Mac / Raspberry Pi the stack runs natively. (osrf/ros:humble-desktop is amd64
@@ -40,11 +40,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/* \
     && python3 -m pip install --no-cache-dir aiortc
 
-# vosk: default speech-to-text engine for speech_recognizer_node (brain.stt).
-# Offline; faster-whisper is the optional, heavier alternative (install only
-# when stt_engine:=whisper). Imported lazily, so the node runs without them.
-RUN python3 -m pip install --no-cache-dir vosk
-
 # OpenVINS (visual-inertial odometry: phone camera + IMU -> odom). GPL-3.0, so
 # it is not part of this repository: it is fetched from upstream at build time,
 # built unmodified in its own workspace (/opt/ov_ws) and run as a separate ROS 2
@@ -65,15 +60,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf build log
 
 # --- workspace layout ---
-# Build context is this repo (see docker-compose.yml: context: .). smabo-brain is
-# only needed at *runtime* (odom_node / relays import `brain`), so it is mounted
-# via compose and put on PYTHONPATH by the entrypoint — not copied at build time.
+# Build context is this repo (see docker-compose.yml: context: .).
 ENV SMABO_WS=/opt/smabo_ws
-ENV SMABO_BRAIN_DIR=/opt/smabo-brain
 WORKDIR ${SMABO_WS}
 
-# smabo-brain-ros sources -> colcon src
-COPY . ${SMABO_WS}/src/smabo-brain-ros
+# smabo-ros sources -> colcon src (directory keeps the repository's current name)
+COPY . ${SMABO_WS}/src/smabo-ros
 RUN source /opt/ros/humble/setup.bash \
     && rosdep update \
     && rosdep install --from-paths src --ignore-src -r -y || true \
@@ -81,7 +73,7 @@ RUN source /opt/ros/humble/setup.bash \
 
 # Fast DDS: UDPv4 only, no shared-memory transport (see docker/fastdds_udp.xml).
 # The path is inside the repo, so the compose mount keeps it current.
-ENV FASTRTPS_DEFAULT_PROFILES_FILE=${SMABO_WS}/src/smabo-brain-ros/docker/fastdds_udp.xml
+ENV FASTRTPS_DEFAULT_PROFILES_FILE=${SMABO_WS}/src/smabo-ros/docker/fastdds_udp.xml
 
 COPY docker/entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh

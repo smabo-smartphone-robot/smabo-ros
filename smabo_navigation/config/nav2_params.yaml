@@ -1,5 +1,5 @@
 # Nav2 parameters for smabo (small differential-drive robot).
-#   base frame : base_link   (odom -> base_link from smabo_brain_ros/odom_node)
+#   base frame : base_link   (odom -> base_link from smabo_ros/odom_node)
 #   sensor     : /scan       (LD06 on the ESP32, arriving via rosbridge)
 #   output     : /cmd_vel    (relayed to the ESP32)
 # Velocity limits mirror smabo-esp32 config.py dc.max_linear/max_angular.
