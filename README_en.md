@@ -36,22 +36,29 @@ the ESP32 and browsers (smabo-web) connect to the phone.
 
 ## Topology
 
-```
-smabo-esp32 ──ws──┐
-smabo-web  ──ws──┼──▶ smabo-app's server (the phone, :9090)
-                  │          ▲
-                  │          │ ws (role ext, source prefix /ext)
-                  │          │
-                  │   hub_bridge (smabo_ros_bridge) ──────── ROS 2 graph (inside this repository)
-                  │          │
-                  │          ├─ relays              /esp32, /app prefixes → canonical names
-                  │          ├─ odom_node           /wheel_vel → /odom (+tf)
-                  │          ├─ webrtc_camera_node  the phone's camera → /camera/image_raw
-                  │          └─ mode_manager        starts and stops one of these on smabo-web's request (also switches the URDF)
-                  │               ├─ nav   Nav2              /odom + /scan → /cmd_vel
-                  │               └─ plan  MoveIt 2          arm planning → servo_trajectory_bridge → /servo/command
-                  │
-smabo-web (Navigation / Motion Plan tabs) ──ws──▶ rosbridge_suite (the PC, :9090)
+```mermaid
+flowchart TB
+  esp["🔌 smabo-esp32"] <-->|WebSocket| hub
+  web["🖥️ smabo-web"] <-->|WebSocket| hub
+  hub["📱 smabo-app's server (the phone, :9090)"]
+  subgraph ros["🤖 smabo-ros（PC・ROS 2）"]
+    hb["hub_bridge<br/>smabo_ros_bridge"]
+    relays["relays<br/>/esp32, /app → canonical names"]
+    odom["odom_node<br/>/wheel_vel → /odom (+tf)"]
+    cam["webrtc_camera_node<br/>→ /camera/image_raw"]
+    mm["mode_manager<br/>starts / stops nav or plan"]
+    nav["Nav2<br/>/odom + /scan → /cmd_vel"]
+    plan["MoveIt2 → servo_trajectory_bridge<br/>→ /servo/command"]
+    rb["rosbridge_suite :9090"]
+    hb --> relays --> odom
+    mm -->|nav| nav
+    mm -->|plan| plan
+  end
+  hub <-->|"WebSocket（ext、prefix /ext）"| hb
+  hub -.->|"camera (WebRTC)"| cam
+  webnav["🖥️ smabo-web<br/>Navigation / Motion Plan"] <-->|WebSocket| rb
+  classDef here fill:#fde7c8,stroke:#d9822b,stroke-width:3px,color:#222
+  class ros here
 ```
 
 - The robot's topics (`/scan`, `/wheel_vel`, `/joint_states`, `/imu/data`, etc.) come into ROS 2 from smabo-app
@@ -147,6 +154,14 @@ After adding or updating nodes such as `mode_manager`, rebuild the image with `d
 rosbridge's `:9090` is exposed on the host network, so smabo-web's Navigation / Motion Plan
 tabs can connect to `ws://<this host>:9090`.
 
+The PC is also published over mDNS as `smabo-ros.local` (the `mdns` node, arguments `use_mdns` and `mdns_name`).
+With its address left empty, smabo-web connects to `smabo-ros.local:9090`.
+On Docker Desktop (Mac / Windows) the container's multicast does not reach the LAN, so on a Mac run this on the PC:
+
+```bash
+tools/announce_mdns.sh
+```
+
 ### bringup arguments
 
 | Argument | Default | Description |
@@ -159,6 +174,8 @@ tabs can connect to `ws://<this host>:9090`.
 | `hub_url` | (empty) | smabo-app's server (`ws://<phone>:9090/`). If empty, `hub_bridge` does not start |
 | `use_camera` / `use_rosbridge` | `true` | Whether to start `webrtc_camera_node` / rosbridge |
 | `rosbridge_port` | `9090` | rosbridge's port |
+| `use_mdns` | `true` | publish this PC as `<mdns_name>.local` over mDNS. On Docker Desktop use `tools/announce_mdns.sh` |
+| `mdns_name` | `smabo-ros` | the name to publish |
 | `arm` / `hand` / `breadboard` | `true` / `false` / `false` | Robot setup (URDF xacro arguments) while no mode is running. Each mode switches to its own setup when it starts |
 | `mount` | `none` | `none` / `tt_motor` (drive base) / `dg01d_e` (drive base with encoders + LD19) / `neck` (pan stand on the floor) |
 
@@ -285,9 +302,9 @@ smabo-web has **Navigation** and **Motion Plan** tabs (roslibjs + three.js).
   `/plan_kinematic_path` plans and `/execute_trajectory` executes. If rosbridge does not
   support actions, the planned trajectory can be sent straight to `/servo/command`.
 
-The header connects to the phone (smabo-app), so put the PC's rosbridge address (`<PC address>:9090`)
-in "ROS host" on the Navigation / Motion Plan tabs. Pressing "Start …" connects there.
-When it is empty, they connect to the same host as the header.
+The header connects to the phone (smabo-app), so the Navigation / Motion Plan tabs connect to the rosbridge in
+"Outside device address". Empty means `smabo-ros.local:9090` (if that does not connect, enter `<PC address>:9090`).
+Pressing "Start …" connects there.
 
 > **TF**: the Navigation view places things by subscribing to `/tf` and `/tf_static` directly over rosbridge,
 > so `tf2_web_republisher` is not needed.

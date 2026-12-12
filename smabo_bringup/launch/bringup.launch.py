@@ -44,6 +44,10 @@ Arguments:
   use_camera   (true)  start webrtc_camera (/camera/image_raw).
   use_rosbridge(true)  start rosbridge_suite.
   rosbridge_port (9090).
+  use_mdns     (true)  publish this PC as <mdns_name>.local for smabo-web's
+               Navigation / Motion Plan tabs (with rosbridge). Docker Desktop
+               cannot: run tools/announce_mdns.sh on the Mac.
+  mdns_name    (smabo-ros).
   arm / hand / breadboard (true|false), mount (none|tt_motor|dg01d_e|neck)
                robot configuration published until a mode starts (each mode
                then publishes its own robot; see mode_manager.MODELS).
@@ -83,6 +87,8 @@ def generate_launch_description():
         DeclareLaunchArgument("hub_url", default_value=""),
         DeclareLaunchArgument("use_rosbridge", default_value="true"),
         DeclareLaunchArgument("rosbridge_port", default_value="9090"),
+        DeclareLaunchArgument("use_mdns", default_value="true"),
+        DeclareLaunchArgument("mdns_name", default_value="smabo-ros"),
         DeclareLaunchArgument("map", default_value=""),
         DeclareLaunchArgument("maps_dir", default_value=""),
         DeclareLaunchArgument("odom", default_value="wheel"),
@@ -129,6 +135,19 @@ def generate_launch_description():
             ),
             launch_arguments={"port": rosbridge_port}.items(),
             condition=IfCondition(use_rosbridge),
+        ),
+
+        # --- <mdns_name>.local -> this PC, so smabo-web finds rosbridge by name ---
+        Node(
+            package="smabo_ros_bridge",
+            executable="mdns",
+            name="mdns",
+            output="screen",
+            parameters=[{"name": LaunchConfiguration("mdns_name"),
+                         "port": ParameterValue(rosbridge_port, value_type=int),
+                         "hub_url": hub_url}],
+            condition=IfCondition(PythonExpression(
+                ["'", use_rosbridge, "' == 'true' and '", LaunchConfiguration("use_mdns"), "' == 'true'"])),
         ),
 
         # --- mode manager: starts / stops nav (nav.launch.py) or plan (plan.launch.py)
