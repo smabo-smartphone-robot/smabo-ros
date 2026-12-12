@@ -38,22 +38,29 @@ ESP32 とブラウザ（smabo-web）はスマホにつなぎます。
 
 ## システム構成（トポロジ）
 
-```
-smabo-esp32 ──ws──┐
-smabo-web  ──ws──┼──▶ smabo-app のサーバー（スマホ、:9090）
-                  │          ▲
-                  │          │ ws（役割 ext、送信元 prefix /ext）
-                  │          │
-                  │   hub_bridge（smabo_ros_bridge）──────── ROS 2 graph（このリポジトリ内）
-                  │          │
-                  │          ├─ relays              /esp32,/app prefix を canonical 名へ
-                  │          ├─ odom_node           /wheel_vel → /odom (+tf)
-                  │          ├─ webrtc_camera_node  スマホのカメラ → /camera/image_raw
-                  │          └─ mode_manager        smabo-web の指示で次のどちらか一方を起動・停止（URDF も切り替え）
-                  │               ├─ nav   Nav2              /odom + /scan → /cmd_vel
-                  │               └─ plan  MoveIt2           arm 計画 → servo_trajectory_bridge → /servo/command
-                  │
-smabo-web（Navigation / Motion Plan タブ）──ws──▶ rosbridge_suite（PC、:9090）
+```mermaid
+flowchart TB
+  esp["🔌 smabo-esp32"] <-->|WebSocket| hub
+  web["🖥️ smabo-web"] <-->|WebSocket| hub
+  hub["📱 smabo-app のサーバー（スマホ :9090）"]
+  subgraph ros["🤖 smabo-ros（PC・ROS 2）"]
+    hb["hub_bridge<br/>smabo_ros_bridge"]
+    relays["relays<br/>/esp32・/app → canonical 名"]
+    odom["odom_node<br/>/wheel_vel → /odom (+tf)"]
+    cam["webrtc_camera_node<br/>→ /camera/image_raw"]
+    mm["mode_manager<br/>nav・plan のどちらか一方を起動・停止"]
+    nav["Nav2<br/>/odom + /scan → /cmd_vel"]
+    plan["MoveIt2 → servo_trajectory_bridge<br/>→ /servo/command"]
+    rb["rosbridge_suite :9090"]
+    hb --> relays --> odom
+    mm -->|nav| nav
+    mm -->|plan| plan
+  end
+  hub <-->|"WebSocket（ext、prefix /ext）"| hb
+  hub -.->|"カメラ映像（WebRTC）"| cam
+  webnav["🖥️ smabo-web<br/>Navigation / Motion Plan"] <-->|WebSocket| rb
+  classDef here fill:#fde7c8,stroke:#d9822b,stroke-width:3px,color:#222
+  class ros here
 ```
 
 - ロボットのトピック（`/scan`・`/wheel_vel`・`/joint_states`・`/imu/data` など）は、smabo-app から
@@ -64,7 +71,7 @@ smabo-web（Navigation / Motion Plan タブ）──ws──▶ rosbridge_suite�
 - 画像処理（顔・色・ArUco・QR と追従）と音声認識はスマホ（smabo-app）が行います。
   自分で ROS 2 のノードを書いて画像や音声を扱うための経路として、次の 2 つを残しています。
   - カメラ: `webrtc_camera_node` が `/camera/image_raw`（`sensor_msgs/Image`）を出します。
-  - 音声: smabo-app の設定（音声）「外部に送るもの」で「音声データ」を選ぶと、話した言葉を録音して
+  - 音声: smabo-app の設定（音声）「外部に送信するデータ」で「音声データ」を選ぶと、話した言葉を録音して
     `/app/speech/audio`（`audio_common_msgs/AudioData`、WAV）で送ります（そのときスマホでは文字にしません）。
 
 > **カメラ映像は WebSocket を通しません。** smabo-app と `webrtc_camera_node` が WebRTC で直接つながり、
@@ -98,7 +105,7 @@ rosbridge（:9090）に直接つなぐ構成でも使えます。
 
 | 向き | トピック |
 |---|---|
-| smabo-app → ROS 2 | `/scan`・`/wheel_vel`・`/joint_states`・`/config`（ESP32）、`/imu/data`・`/gps/fix`・`/webrtc/offer`・`/webrtc/app_ice`（smabo-app）。smabo-app の設定「外部に送るもの」で選んだもの: `/speech/recognized`（認識した文字）または `/speech/audio`（音声データ）、`/vision/detections`・`/vision/markers`（画像処理の結果） |
+| smabo-app → ROS 2 | `/scan`・`/wheel_vel`・`/joint_states`・`/config`（ESP32）、`/imu/data`・`/gps/fix`・`/webrtc/offer`・`/webrtc/app_ice`（smabo-app）。smabo-app の設定「外部に送信するデータ」で選んだもの: `/speech/recognized`（認識した文字）または `/speech/audio`（音声データ）、`/vision/detections`・`/vision/markers`（画像処理の結果） |
 | ROS 2 → smabo-app | `/cmd_vel`・`/servo/command`・`/expression`・`/look_at`・`/speech/say`・`/speech/recognized`・`/webrtc/answer` |
 
 | パラメータ | 既定 | 説明 |
@@ -150,6 +157,14 @@ SLAM ↔ ナビの切り替えは再起動不要で、smabo-web の Navigation �
 ホストネットワークで rosbridge の `:9090` を公開するので、smabo-web の Navigation / Motion Plan
 タブから `ws://<このホスト>:9090` に接続できます。
 
+あわせて、この PC を mDNS で `smabo-ros.local` として出します（`mdns` ノード、引数 `use_mdns`・`mdns_name`）。
+smabo-web は、アドレスが空欄なら `smabo-ros.local:9090` につなぎます。
+Docker Desktop（Mac / Windows）ではコンテナのマルチキャストが LAN に届かないため、Mac では PC 側で次を動かします。
+
+```bash
+tools/announce_mdns.sh
+```
+
 ### bringup の引数
 
 | 引数 | 既定 | 説明 |
@@ -162,6 +177,8 @@ SLAM ↔ ナビの切り替えは再起動不要で、smabo-web の Navigation �
 | `hub_url` | （空） | smabo-app のサーバー（`ws://<スマホ>:9090/`）。空なら `hub_bridge` を起動しません |
 | `use_camera` / `use_rosbridge` | `true` | `webrtc_camera_node`・rosbridge の起動可否 |
 | `rosbridge_port` | `9090` | rosbridge のポート |
+| `use_mdns` | `true` | この PC を `<mdns_name>.local` として mDNS で出す。Docker Desktop では `tools/announce_mdns.sh` を使う |
+| `mdns_name` | `smabo-ros` | mDNS で出す名前 |
 | `arm` / `hand` / `breadboard` | `true` / `false` / `false` | モードが動いていない間のロボットの構成（URDF の xacro 引数）。各モードは開始時に自分の構成へ切り替えます |
 | `mount` | `none` | `none` / `tt_motor`（移動台車） / `dg01d_e`（エンコーダ付き移動台車＋LD19） / `neck`（床置きのパン台） |
 
@@ -209,10 +226,10 @@ ros2 launch smabo_ros camera.launch.py           # カメラ（/camera/image_raw
 | ノード / トピック | 入力 | 出力 |
 |---|---|---|
 | `webrtc_camera_node` | WebRTC 映像（smabo-app。シグナリングは `/webrtc/*`） | `sensor_msgs/Image`（`/camera/image_raw`、bgr8） |
-| `/app/speech/audio` | smabo-app の設定（音声）「外部に送るもの」で「音声データ」を選んだとき、話した言葉の録音 | `audio_common_msgs/AudioData`（WAV）。認識した文字を `/speech/recognized` に publish すると、smabo-app 経由で smabo-web に届きます |
+| `/app/speech/audio` | smabo-app の設定（音声）「外部に送信するデータ」で「音声データ」を選んだとき、話した言葉の録音 | `audio_common_msgs/AudioData`（WAV）。認識した文字を `/speech/recognized` に publish すると、smabo-app 経由で smabo-web に届きます |
 
 `webrtc_camera_node` の `capture_fps`（既定 30、1〜30）で、`/camera/image_raw` に出す頻度を変えられます
-（`camera.launch.py capture_fps:=10`）。smabo-app は、ブリッジがつながっていて、設定（カメラ）の「外部に送るもの」で「映像」がオンのときだけ映像を送ります。
+（`camera.launch.py capture_fps:=10`）。smabo-app は、ブリッジがつながっていて、設定（カメラ）の「外部に送信するデータ」で「映像」がオンのときだけ映像を送ります。
 
 `odom_node` の積分は `smabo_ros/odometry_core.py`（以前の Python のサーバーから移したもの）で行います。
 パラメータは従来どおり（`wheel_separation`・`odom_frame`/`base_frame`・
@@ -288,9 +305,9 @@ smabo-web に **Navigation**・**Motion Plan** タブを追加しました（ros
   指定し、`/plan_kinematic_path` で計画、`/execute_trajectory` で実行します。rosbridge が
   アクションに対応していない場合は、計画した軌道を `/servo/command` へ直接送れます。
 
-ヘッダの接続先はスマホ（smabo-app）なので、Navigation / Motion Plan タブの「ROS host」に PC の rosbridge の
-アドレス（`<PC のアドレス>:9090`）を入れます。「Start …」を押すと、そこに接続します。
-空のときは、ヘッダの接続先と同じホストにつなぎます。
+ヘッダの接続先はスマホ（smabo-app）なので、Navigation / Motion Plan タブは「外部端末のアドレス」の rosbridge に
+接続します。空のときは `smabo-ros.local:9090` です（つながらなければ `<PC のアドレス>:9090` を入れます）。
+「Start …」を押すと、そこに接続します。
 
 > **TF**: Navigation の表示は `/tf`・`/tf_static` を rosbridge で直接購読して配置するため、
 > `tf2_web_republisher` は不要です。

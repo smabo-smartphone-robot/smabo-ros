@@ -38,7 +38,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 RUN apt-get update && apt-get install -y --no-install-recommends \
       libsrtp2-dev libopus-dev libvpx-dev pkg-config \
     && rm -rf /var/lib/apt/lists/* \
-    && python3 -m pip install --no-cache-dir aiortc
+    && python3 -m pip install --no-cache-dir aiortc zeroconf
 
 # OpenVINS (visual-inertial odometry: phone camera + IMU -> odom). GPL-3.0, so
 # it is not part of this repository: it is fetched from upstream at build time,
