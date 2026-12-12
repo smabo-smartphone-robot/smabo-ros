@@ -2,7 +2,8 @@
 
 Composes, in one place:
   - robot_state_publisher (smabo_description)         → static TF + URDF
-  - odom_node (smabo_ros)                       → smabo-app's /odom in ROS time + tf
+  - odom_node (smabo_ros)                       → /odom in ROS time + tf (smabo-app's, or
+                                                        computed here: odom_source)
   - hub_bridge (smabo_ros_bridge)                     → smabo-app's hub on the phone <-> ROS 2
                                                         (the robot's topics in, /cmd_vel etc. out)
   - prefix relays (smabo_ros)                   → /web,/esp32,/app -> canonical
@@ -37,11 +38,15 @@ Arguments:
                phone's camera + IMU through OpenVINS, for TT motors without encoders
                or LiDAR; smabo_navigation vio.launch.py). With vio, nav runs on the
                TT-motor robot, navigating from where it started (no map, no SLAM).
+  odom_source  (app) where the wheel odometry comes from: app (smabo-app's /odom,
+               re-stamped in ROS time) | ros (integrated here from /wheel_vel; for
+               when smabo-app's "Compute odometry" is off or its /odom is not sent
+               outside: turn on "Wheel speeds (/wheel_vel)" there).
   maps_dir     where maps are saved / listed (default: $SMABO_MAPS_DIR, else
                ~/smabo-maps; docker-compose mounts the host's ~/smabo-maps).
   hub_url      ws://<phone>:9090/ of smabo-app's hub. Empty (default): no bridge,
                so no robot topics (smabo-ros always reaches the robot through
-               smabo-app; the odometry comes from there too).
+               smabo-app).
   use_camera   (true)  start webrtc_camera (/camera/image_raw).
   use_rosbridge(true)  start rosbridge_suite.
   rosbridge_port (9090).
@@ -93,6 +98,7 @@ def generate_launch_description():
         DeclareLaunchArgument("map", default_value=""),
         DeclareLaunchArgument("maps_dir", default_value=""),
         DeclareLaunchArgument("odom", default_value="wheel"),
+        DeclareLaunchArgument("odom_source", default_value="app"),
         DeclareLaunchArgument("arm", default_value="true"),
         DeclareLaunchArgument("hand", default_value="false"),
         DeclareLaunchArgument("breadboard", default_value="false"),
@@ -106,11 +112,12 @@ def generate_launch_description():
             launch_arguments=model_args.items(),
         ),
 
-        # --- odometry: smabo-app's /odom (server/odom) -> /odom in ROS time + tf ---
+        # --- odometry: /odom in ROS time + tf (smabo-app's, or from /wheel_vel here) ---
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource(
                 os.path.join(nodes_pkg, "launch", "odom.launch.py")
             ),
+            launch_arguments={"source": LaunchConfiguration("odom_source")}.items(),
         ),
 
         # --- the phone's hub <-> ROS 2 ---

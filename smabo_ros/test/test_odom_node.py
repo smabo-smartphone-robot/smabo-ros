@@ -4,7 +4,7 @@ import pytest
 nav_msgs = pytest.importorskip("nav_msgs.msg")
 from builtin_interfaces.msg import Time  # noqa: E402
 
-from smabo_ros.odom_node import restamped  # noqa: E402
+from smabo_ros.odom_node import esp32_config, odometry_msg, restamped  # noqa: E402
 
 
 def test_restamped_keeps_the_pose_and_takes_the_ros_time():
@@ -31,3 +31,18 @@ def test_restamped_keeps_the_pose_and_takes_the_ros_time():
     assert (t.translation.x, t.translation.y) == (0.5, -0.2)
     assert t.rotation == msg.pose.pose.orientation
     assert msg.header.stamp.sec == 1_700_000_000   # the input is left alone
+
+
+def test_odometry_msg_from_the_core_values():
+    r = {"x": 1.0, "y": 2.0, "theta": 3.14159265 / 2, "vx": 0.1, "wz": 0.2, "cov": {"pose_xx": 0.5},
+         "odom_frame": "odom", "base_frame": "base_link"}
+    m = odometry_msg(r)
+    assert (m.header.frame_id, m.child_frame_id) == ("odom", "base_link")
+    assert (m.pose.pose.position.x, m.pose.pose.position.y) == (1.0, 2.0)
+    assert m.pose.pose.orientation.z == pytest.approx(0.7071068) and m.pose.pose.orientation.w == pytest.approx(0.7071068)
+    assert m.pose.covariance[0] == 0.5 and m.twist.twist.angular.z == 0.2
+
+
+def test_esp32_config():
+    assert esp32_config('{"dc": {"wheel_separation": 0.2}}') == {"dc": {"wheel_separation": 0.2}}
+    assert esp32_config("[1]") is None and esp32_config("nope") is None
