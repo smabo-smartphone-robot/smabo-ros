@@ -34,9 +34,9 @@ VERSION = "0.3.0"  # keep in step with setup.py / package.xml
 # Made by the server itself, not by a device. /server/info is only logged.
 HUB_ONLY = frozenset({"/server/info"})
 
-# Made by the server and put into ROS under another name. /odom: the server
-# (smabo-app) is the one place that integrates /wheel_vel; odom_node re-stamps
-# it in ROS time as /odom and publishes the odom -> base_link tf.
+# Made by the server and put into ROS under another name. /odom: smabo-app's
+# odometry; odom_node re-stamps it in ROS time as /odom and publishes the
+# odom -> base_link tf (or, with odom_source:=ros, integrates /wheel_vel itself).
 SERVER_TOPICS = {"/odom": "/server/odom"}
 
 # How long a message put into ROS counts as ours when it comes back.
