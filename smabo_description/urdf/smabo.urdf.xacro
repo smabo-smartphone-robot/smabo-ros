@@ -21,7 +21,7 @@
 
   Frames: base_link is the URDF root (with mount:=neck the root is
   pan_stand_link on the floor). With mount:=tt_motor / dg01d_e, odom -> base_link
-  is published by smabo_brain_ros/odom_node, so there is deliberately no
+  is published by smabo_ros/odom_node, so there is deliberately no
   base_footprint parent (base_link would get two TF parents). The lidar frame
   (mount:=dg01d_e) is named `laser` to match the /scan header arriving over
   rosbridge.

@@ -3,7 +3,7 @@
 <package format="3">
   <name>smabo_navigation</name>
   <version>0.2.0</version>
-  <description>Nav2 configuration for smabo. Consumes /odom (smabo_brain_ros) and
+  <description>Nav2 configuration for smabo. Consumes /odom (smabo_ros) and
     /scan (LD06 via rosbridge), outputs /cmd_vel. Includes SLAM (mapping) and
     AMCL (localisation) variants plus a placeholder map.</description>
   <maintainer email="daigaku.robot@gmail.com">smabo</maintainer>

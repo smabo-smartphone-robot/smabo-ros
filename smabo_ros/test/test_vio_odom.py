@@ -1,10 +1,10 @@
-"""vio_odom_node's maths (no ROS needed): python3 -m pytest smabo_brain_ros/test"""
+"""vio_odom_node's maths (no ROS needed): python3 -m pytest smabo_ros/test"""
 import math
 
 import numpy as np
 import pytest
 
-from smabo_brain_ros.vio_odom_node import (
+from smabo_ros.vio_odom_node import (
     CmdGate, HeightCheck, dither_factor, planar_base_pose, quat_to_matrix, reanchor, relative_pose, rpy_to_matrix,
 )
 

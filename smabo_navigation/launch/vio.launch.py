@@ -88,7 +88,7 @@ def _nodes(context):
             }],
         ),
         Node(
-            package="smabo_brain_ros",
+            package="smabo_ros",
             executable="vio_odom_node",
             name="vio_odom",
             output="screen",

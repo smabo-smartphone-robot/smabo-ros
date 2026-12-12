@@ -2,7 +2,7 @@
 
 Builds the MoveIt config from smabo_description's xacro + this package's config/
 and starts move_group. Execution goes out as a FollowJointTrajectory action to
-smabo_brain_ros/servo_trajectory_bridge (see config/moveit_controllers.yaml).
+smabo_ros/servo_trajectory_bridge (see config/moveit_controllers.yaml).
 
 The robot configuration is picked with the same args as smabo.urdf.xacro and
 passed to both the URDF and the SRDF xacro: ``arm`` / ``hand`` / ``breadboard``

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# smabo-brain-ros ビルドスクリプト
+# smabo-ros ビルドスクリプト
 #   colcon ワークスペースを用意し、このリポジトリを src にリンクしてビルドする。
 #
 # 環境変数:
@@ -17,7 +17,7 @@ source "$ROS_SETUP"
 
 WS="${SMABO_WS:-$HOME/smabo_ws}"
 mkdir -p "$WS/src"
-ln -sfn "$HERE" "$WS/src/smabo-brain-ros"
+ln -sfn "$HERE" "$WS/src/smabo-ros"
 
 cd "$WS"
 colcon build --symlink-install "$@"

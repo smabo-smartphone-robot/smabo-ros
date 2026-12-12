@@ -2,7 +2,7 @@
 
 Why this exists: rosbridge is a JSON-over-WebSocket bridge, so pushing camera
 frames through it as ``sensor_msgs/CompressedImage`` (base64 JSON) is slow and
-jittery. Instead this node is a **WebRTC peer** (reusing ``brain.webrtc_hub``)
+jittery. Instead this node is a **WebRTC peer** (reusing ``webrtc_hub``)
 that receives the phone's video directly (P2P, hardware codec), pulls frames and
 republishes them as a **native ``sensor_msgs/Image``** (``/camera/image_raw``)
 on the DDS bus. Vision / Nav2 consume that with native ROS transport — fast.
@@ -29,7 +29,7 @@ visual-inertial odometry (OpenVINS, vio.launch.py) cannot absorb. What remains
 is a constant lag (the fastest encode + network + decode), estimated by
 OpenVINS as the camera-IMU time offset.
 
-aiortc is imported lazily by ``brain.webrtc_hub``; without it the node logs a
+aiortc is imported lazily by ``webrtc_hub``; without it the node logs a
 warning and idles (the rest of the graph still runs).
 """
 
@@ -46,9 +46,9 @@ from rclpy.node import Node
 from sensor_msgs.msg import Image
 from std_msgs.msg import String
 
-from brain.webrtc_hub import WebRtcHub, prefer_ice_networks
+from smabo_ros.webrtc_hub import WebRtcHub, prefer_ice_networks
 
-from smabo_brain_ros.restamp_relay import ClockSync
+from smabo_ros.restamp_relay import ClockSync
 
 # rosbridge has no per-client addressing: /webrtc/web_offer reaches every open
 # smabo-web. So each web client names itself with a "peer" id in its preview /
@@ -66,7 +66,7 @@ class WebRtcCameraNode(Node):
         self.declare_parameter("config_topic", "vision/config")
         self.declare_parameter("capture_fps", 30.0)
         # Comma-separated CIDRs whose host ICE candidates are tried first (see
-        # brain.webrtc_hub.prefer_ice_networks); docker-compose sets it for
+        # webrtc_hub.prefer_ice_networks); docker-compose sets it for
         # Docker Desktop. Empty = aioice's default (no preference).
         self.declare_parameter("ice_prefer_networks", os.environ.get("SMABO_ICE_PREFER", ""))
 
@@ -108,7 +108,7 @@ class WebRtcCameraNode(Node):
             self.get_logger().warning(
                 "aiortc が無いため WebRTC カメラ取り込みは無効です。"
                 "pip install aiortc を実行してください。")
-        self.get_logger().info("smabo-brain-ros webrtc_camera node started")
+        self.get_logger().info("smabo-ros webrtc_camera node started")
 
     # --------------------------------------------------------------- asyncio
     def _run_loop(self) -> None:

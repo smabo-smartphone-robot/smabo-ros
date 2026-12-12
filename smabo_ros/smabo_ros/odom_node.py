@@ -1,14 +1,12 @@
-"""Odometry node: wraps smabo-brain's pure integrator as a ROS 2 node.
+"""Odometry node: wraps the pure integrator (odometry_core) as a ROS 2 node.
 
 Subscribes to raw wheel velocities (``smabo_interfaces/WheelVel``) and publishes
 ``nav_msgs/Odometry`` plus the ``odom -> base_link`` tf, reusing
-``brain.odometry.Odometry`` so the integration math lives in exactly one place
-(smabo-brain).
+``odometry_core.Odometry`` (copied from the earlier Python server, now archived).
 
 The pure core returns plain pose/twist values; this node supplies ROS time and
-builds the ROS messages / tf.  The WebSocket transport in smabo-brain does the
-same with wall-clock time (see ``brain/frames.py``) — that separation is what
-lets brain-ros wrap brain by simply importing its core.
+builds the ROS messages / tf.  smabo-app's server does the same in Dart with
+wall-clock time (packages/smabo_hub, odometry.dart).
 """
 
 import math
@@ -19,24 +17,17 @@ from geometry_msgs.msg import Quaternion, TransformStamped
 from nav_msgs.msg import Odometry as OdometryMsg
 from tf2_ros import TransformBroadcaster
 
-try:
-    from brain.odometry import (
+from smabo_ros.odometry_core import (
         Odometry as OdometryCore,
         build_pose_covariance,
         build_twist_covariance,
     )
-except ImportError as e:  # pragma: no cover
-    raise ImportError(
-        "Could not import 'brain' (smabo-brain). Make it importable in this "
-        "environment, e.g.  pip install -e /path/to/smabo-brain  or add the "
-        "smabo-brain repo root to PYTHONPATH."
-    ) from e
 
 from smabo_interfaces.msg import WheelVel
 
 
 class OdomNode(Node):
-    """Integrate /wheel_vel into /odom (+ tf) using smabo-brain's core."""
+    """Integrate /wheel_vel into /odom (+ tf) using odometry_core."""
 
     def __init__(self) -> None:
         super().__init__("odom")
@@ -78,7 +69,7 @@ class OdomNode(Node):
         self._tf = TransformBroadcaster(self) if self._publish_tf else None
         self.create_subscription(WheelVel, val("input_topic"), self._on_wheel, 10)
 
-        self.get_logger().info("smabo-brain-ros odom node started")
+        self.get_logger().info("smabo-ros odom node started")
 
     def _on_wheel(self, msg: WheelVel) -> None:
         r = self._core.integrate(msg.left, msg.right, msg.dt)
