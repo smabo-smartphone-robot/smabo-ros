@@ -10,11 +10,8 @@ def generate_launch_description():
             name="odom",
             output="screen",
             parameters=[{
-                "wheel_separation": 0.13,
-                "odom_frame": "odom",
-                "base_frame": "base_link",
                 "publish_tf": True,
-                "input_topic": "wheel_vel",
+                "input_topic": "server/odom",
                 "output_topic": "odom",
             }],
         ),

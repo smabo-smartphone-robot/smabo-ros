@@ -11,8 +11,10 @@ def test_device_topics_go_into_ros_under_the_devices_own_names():
     # raw camera signalling and audio stay available to extensions
     assert t["/webrtc/offer"][0] == "/app/webrtc/offer"
     assert t["/speech/audio"] == ("/app/speech/audio", "audio_common_msgs/msg/AudioData")
-    # made by the hub: odom_node integrates /wheel_vel in ROS time instead
-    assert "/odom" not in t and "/server/info" not in t
+    # made by the hub: /server/info stays out; /odom comes in under another
+    # name, for odom_node to re-stamp in ROS time
+    assert "/server/info" not in t
+    assert t["/odom"] == ("/server/odom", "nav_msgs/msg/Odometry")
     # results made on the phone come in too
     assert t["/speech/recognized"] == ("/app/speech/recognized", "std_msgs/msg/String")
     assert t["/vision/detections"][0] == "/app/vision/detections"

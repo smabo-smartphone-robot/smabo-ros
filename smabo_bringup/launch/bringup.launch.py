@@ -2,7 +2,7 @@
 
 Composes, in one place:
   - robot_state_publisher (smabo_description)         → static TF + URDF
-  - odom_node (smabo_ros)                       → /wheel_vel -> /odom + tf
+  - odom_node (smabo_ros)                       → smabo-app's /odom in ROS time + tf
   - hub_bridge (smabo_ros_bridge)                     → smabo-app's hub on the phone <-> ROS 2
                                                         (the robot's topics in, /cmd_vel etc. out)
   - prefix relays (smabo_ros)                   → /web,/esp32,/app -> canonical
@@ -39,8 +39,9 @@ Arguments:
                TT-motor robot, navigating from where it started (no map, no SLAM).
   maps_dir     where maps are saved / listed (default: $SMABO_MAPS_DIR, else
                ~/smabo-maps; docker-compose mounts the host's ~/smabo-maps).
-  hub_url      ws://<phone>:9090/ of smabo-app's hub. Empty (default): no bridge;
-               the devices connect to rosbridge as before.
+  hub_url      ws://<phone>:9090/ of smabo-app's hub. Empty (default): no bridge,
+               so no robot topics (smabo-ros always reaches the robot through
+               smabo-app; the odometry comes from there too).
   use_camera   (true)  start webrtc_camera (/camera/image_raw).
   use_rosbridge(true)  start rosbridge_suite.
   rosbridge_port (9090).
@@ -105,7 +106,7 @@ def generate_launch_description():
             launch_arguments=model_args.items(),
         ),
 
-        # --- odometry: /wheel_vel -> /odom + tf ---
+        # --- odometry: smabo-app's /odom (server/odom) -> /odom in ROS time + tf ---
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource(
                 os.path.join(nodes_pkg, "launch", "odom.launch.py")

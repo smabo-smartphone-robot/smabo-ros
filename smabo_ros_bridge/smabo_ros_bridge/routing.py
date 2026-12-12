@@ -31,9 +31,13 @@ from .protocol_gen import (
 CLIENT = "smabo-ros-bridge"
 VERSION = "0.3.0"  # keep in step with setup.py / package.xml
 
-# Made by the server itself, not by a device: not put into ROS. odom_node
-# integrates /wheel_vel in ROS time instead, and /server/info is only logged.
-HUB_ONLY = frozenset({"/odom", "/server/info"})
+# Made by the server itself, not by a device. /server/info is only logged.
+HUB_ONLY = frozenset({"/server/info"})
+
+# Made by the server and put into ROS under another name. /odom: the server
+# (smabo-app) is the one place that integrates /wheel_vel; odom_node re-stamps
+# it in ROS time as /odom and publishes the odom -> base_link tf.
+SERVER_TOPICS = {"/odom": "/server/odom"}
 
 # How long a message put into ROS counts as ours when it comes back.
 ECHO_S = 2.0
@@ -54,7 +58,7 @@ def inbound_table() -> dict[str, tuple[str, str]]:
         if topic in HUB_ONLY:
             continue
         client = _owner(topic)
-        ros_topic = f"{SOURCE_PREFIXES[client]}{topic}" if client else topic
+        ros_topic = SERVER_TOPICS.get(topic) or (f"{SOURCE_PREFIXES[client]}{topic}" if client else topic)
         out[topic] = (ros_topic, msg_type)
     return out
 
