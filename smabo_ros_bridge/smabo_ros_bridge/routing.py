@@ -5,11 +5,14 @@ JSON subset. The bridge connects to it as a program outside the phone (role
 ``ext``): its own topics carry the ``/ext`` prefix, and the server sends it the
 robot's topics under their canonical names.
 
-Into ROS, each topic goes out under the name the device itself used to
-publish over rosbridge (``/esp32/scan``, ``/app/imu/data`` ...). That keeps the
-rest of smabo-ros unchanged: relays.launch.py strips the prefix, and
-restamp_relay picks the right clock by it, exactly as when the ESP32 and the
-phone connected to rosbridge directly.
+Into ROS, each topic goes out under its canonical name (``/scan``,
+``/imu/data`` ...); the ESP32's and the phone's stamps are moved onto the
+host's clock on the way (clock_sync.py).
+
+Commands smabo-web and smabo-app send (``/cmd_vel`` from a browser,
+``/speech/say`` ...) arrive as copies under ``/observed/web/...`` and
+``/observed/app/...`` and go into ROS under those names, only to be seen:
+never under the canonical names the robot obeys.
 
 Out of ROS, the canonical topics the robot obeys (``/cmd_vel`` from Nav2,
 ``/servo/command`` from MoveIt, ``/webrtc/answer`` from webrtc_camera_node ...)
@@ -20,9 +23,11 @@ import json
 import time
 
 from .protocol_gen import (
+    EXTENSION_OBSERVE,
     EXTENSION_PREFIX,
     EXTENSION_PUBLISH,
     EXTENSION_SUBSCRIBE,
+    OBSERVED_PREFIX,
     PROTOCOL_VERSION,
     PUBLISH,
     SOURCE_PREFIXES,
@@ -43,23 +48,25 @@ SERVER_TOPICS = {"/odom": "/server/odom"}
 ECHO_S = 2.0
 
 
-def _owner(topic: str) -> str | None:
-    """The client (app / esp32 / web) that publishes [topic], if one does."""
-    for client in ("esp32", "app", "web"):
-        if topic in PUBLISH.get(client, {}):
-            return client
-    return None
-
-
 def inbound_table() -> dict[str, tuple[str, str]]:
     """canonical topic from the hub -> (ROS topic, message type)."""
     out = {}
     for topic, msg_type in EXTENSION_SUBSCRIBE.items():
         if topic in HUB_ONLY:
             continue
-        client = _owner(topic)
-        ros_topic = SERVER_TOPICS.get(topic) or (f"{SOURCE_PREFIXES[client]}{topic}" if client else topic)
-        out[topic] = (ros_topic, msg_type)
+        out[topic] = (SERVER_TOPICS.get(topic, topic), msg_type)
+    out.update(observed_table())
+    return out
+
+
+def observed_table() -> dict[str, tuple[str, str]]:
+    """Copies of web's and app's commands: hub topic -> (ROS topic, type), the same name."""
+    out = {}
+    for topic, msg_type in EXTENSION_OBSERVE.items():
+        for client in ("web", "app"):
+            if topic in PUBLISH.get(client, {}):
+                name = f"{OBSERVED_PREFIX}{SOURCE_PREFIXES[client]}{topic}"
+                out[name] = (name, msg_type)
     return out
 
 
@@ -104,10 +111,9 @@ def parse(text: str) -> tuple[str, dict] | None:
 class EchoGuard:
     """Keeps a topic that goes both ways from coming straight back.
 
-    /speech/recognized goes both ways: the phone's text comes into ROS (as
-    /app/speech/recognized, which relays.launch.py turns into
-    /speech/recognized), and a ROS node may publish its own text there for
-    smabo-web. Without this, the bridge would send the phone's own text back
+    /speech/recognized goes both ways: the phone's text comes into ROS, and a
+    ROS node may publish its own text there for smabo-web. Without this, the
+    bridge would hear the phone's text it just put into ROS and send it back
     to the server, and smabo-web would show it twice.
     """
 

@@ -1,8 +1,8 @@
-"""rosbridge_suite — the single WS<->ROS2 boundary for smabo.
+"""rosbridge_suite — smabo-web's way into ROS 2.
 
-smabo-web / smabo-app / smabo-esp32 connect here over WebSocket (default :9090,
-the same port as smabo-app's server, so clients need no change). rosapi is
-included for tools that list topics/services over rosbridge.
+smabo-web's Navigation and Motion Plan tabs connect here over WebSocket
+(default :9090). rosapi is included for tools that list topics/services over
+rosbridge.
 """
 
 from launch import LaunchDescription

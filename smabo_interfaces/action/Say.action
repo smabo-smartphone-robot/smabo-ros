@@ -1,0 +1,8 @@
+# Read text aloud on the phone (smabo_ros_bridge: /smabo/say).
+# Sent to smabo-app as /speech/say; the result comes back on /speech/say/result.
+string text
+---
+string status     # succeeded | aborted | rejected
+string reason     # rejected: tts_off, repeated, empty; aborted: preempted, stopped, timeout, not_connected
+---
+string state      # accepted: the phone started reading

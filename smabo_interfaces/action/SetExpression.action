@@ -1,0 +1,8 @@
+# Switch the face to an expression by name (smabo_ros_bridge: /smabo/set_expression).
+# Sent to smabo-app as /expression; the result comes back on /expression/result.
+string name       # case does not matter
+---
+string status     # succeeded | aborted | rejected
+string reason     # rejected: unknown_name, empty; aborted: timeout, not_connected
+---
+string state

@@ -23,7 +23,7 @@ frame / signaling publishes happen straight from the asyncio thread.
 
 Each image is stamped with when the phone captured it, not when it was decoded
 here: the frame's RTP timestamp (the sender's capture clock) is mapped onto ROS
-time with restamp_relay's ClockSync (the offset seen on the fastest recent
+time with smabo_ros_bridge's ClockSync (the offset seen on the fastest recent
 frame). Arrival alone jitters by up to a second when the host is busy, which
 visual-inertial odometry (OpenVINS, vio.launch.py) cannot absorb. What remains
 is a constant lag (the fastest encode + network + decode), estimated by
@@ -48,7 +48,7 @@ from std_msgs.msg import String
 
 from smabo_ros.webrtc_hub import WebRtcHub, prefer_ice_networks
 
-from smabo_ros.restamp_relay import ClockSync
+from smabo_ros_bridge.clock_sync import ClockSync
 
 # rosbridge has no per-client addressing: /webrtc/web_offer reaches every open
 # smabo-web. So each web client names itself with a "peer" id in its preview /

@@ -3,21 +3,21 @@ import json
 from smabo_ros_bridge import routing
 
 
-def test_device_topics_go_into_ros_under_the_devices_own_names():
+def test_device_topics_go_into_ros_under_their_canonical_names():
     t = routing.inbound_table()
-    assert t["/scan"] == ("/esp32/scan", "sensor_msgs/msg/LaserScan")
-    assert t["/wheel_vel"] == ("/esp32/wheel_vel", "smabo_interfaces/msg/WheelVel")
-    assert t["/imu/data"] == ("/app/imu/data", "sensor_msgs/msg/Imu")
+    assert t["/scan"] == ("/scan", "sensor_msgs/msg/LaserScan")
+    assert t["/wheel_vel"] == ("/wheel_vel", "smabo_interfaces/msg/WheelVel")
+    assert t["/imu/data"] == ("/imu/data", "sensor_msgs/msg/Imu")
     # raw camera signalling and audio stay available to extensions
-    assert t["/webrtc/offer"][0] == "/app/webrtc/offer"
-    assert t["/speech/audio"] == ("/app/speech/audio", "audio_common_msgs/msg/AudioData")
+    assert t["/webrtc/offer"][0] == "/webrtc/offer"
+    assert t["/speech/audio"] == ("/speech/audio", "audio_common_msgs/msg/AudioData")
     # made by the hub: /server/info stays out; /odom comes in under another
     # name, for odom_node to re-stamp in ROS time
     assert "/server/info" not in t
     assert t["/odom"] == ("/server/odom", "nav_msgs/msg/Odometry")
     # results made on the phone come in too
-    assert t["/speech/recognized"] == ("/app/speech/recognized", "std_msgs/msg/String")
-    assert t["/vision/detections"][0] == "/app/vision/detections"
+    assert t["/speech/recognized"] == ("/speech/recognized", "std_msgs/msg/String")
+    assert t["/vision/detections"][0] == "/vision/detections"
 
 
 def test_ros_commands_go_to_the_hub_with_the_ext_prefix():
@@ -29,10 +29,10 @@ def test_ros_commands_go_to_the_hub_with_the_ext_prefix():
         "op": "publish", "topic": "/ext/cmd_vel", "msg": {"linear": {"x": 0.1}}}
 
 
-def test_no_topic_goes_both_ways():
-    """A topic the bridge puts into ROS is never sent back to the hub (no loops)."""
+def test_only_the_guarded_topics_go_both_ways():
+    """A topic the bridge both puts into ROS and sends to the hub has an EchoGuard (no loops)."""
     ros_in = {ros for ros, _ in routing.inbound_table().values()}
-    assert not ros_in & set(routing.outbound_table())
+    assert ros_in & set(routing.outbound_table()) == routing.both_ways()
 
 
 def test_first_frames_say_who_we_are():
@@ -56,7 +56,7 @@ def test_the_phones_text_does_not_come_straight_back():
     g = routing.EchoGuard(routing.both_ways(), clock=lambda: now[0])
     hi = {"data": "こんにちは"}
     g.came_in("/speech/recognized", hi)
-    assert g.is_echo("/speech/recognized", hi)            # back from the relay: dropped
+    assert g.is_echo("/speech/recognized", hi)            # heard back from ROS: dropped
     assert not g.is_echo("/speech/recognized", hi)        # only once
     assert not g.is_echo("/speech/recognized", {"data": "ROS の文"})  # a node's own text goes out
     g.came_in("/speech/recognized", hi)
@@ -64,3 +64,14 @@ def test_the_phones_text_does_not_come_straight_back():
     assert not g.is_echo("/speech/recognized", hi)        # the same words said again later
     g.came_in("/scan", {"ranges": []})
     assert not g.is_echo("/scan", {"ranges": []})         # one-way topics are not tracked
+
+
+def test_web_and_app_commands_are_seen_in_ros_under_observed():
+    t = routing.inbound_table()
+    assert t["/observed/web/cmd_vel"] == ("/observed/web/cmd_vel", "geometry_msgs/msg/Twist")
+    assert t["/observed/app/cmd_vel"][0] == "/observed/app/cmd_vel"            # vision tracking
+    assert t["/observed/web/servo/command"][1] == "trajectory_msgs/msg/JointTrajectory"
+    assert t["/observed/web/speech/say"][0] == "/observed/web/speech/say"
+    assert "/observed/app/speech/say" not in t                                  # the app does not send it
+    # never the canonical names the robot obeys
+    assert all(ros.startswith("/observed/") for k, (ros, _) in t.items() if k.startswith("/observed/"))

@@ -1,0 +1,6 @@
+# Read a device's settings (smabo_ros_bridge: /smabo/esp32/get_config, /smabo/phone/get_config).
+# The bridge asks the hub (smabo-app), which relays to the device's REST API.
+---
+bool ok
+string json       # the settings as JSON (the ESP32's leave out the Wi-Fi password)
+string message    # why it failed, when ok is false
