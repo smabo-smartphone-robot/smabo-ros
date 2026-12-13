@@ -1,4 +1,4 @@
-"""mdns: publish this PC as <name>.local (default smabo-ros.local) for smabo-web.
+"""mdns: publish this PC as <name>.local (default smabo-ros.local), so this PC can be reached by name (optional).
 
 Parameters:
   name      host name to publish (default smabo-ros -> smabo-ros.local)
@@ -27,7 +27,7 @@ class MdnsNode(Node):
         if not ip and mdns.is_docker_desktop(platform.release()):
             self.get_logger().warn(
                 f"Docker Desktop: {name}.local cannot be published from the container. "
-                "Run tools/announce_mdns.sh on the PC (macOS), or type the PC's address in smabo-web.")
+                "Run tools/announce_mdns.sh on the PC (macOS), or open the screen by the PC's address (http://<address>:9091/).")
             return
         ip = ip or mdns.pick_ip(hub_url)
         if not ip:

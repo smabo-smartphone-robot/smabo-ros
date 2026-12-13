@@ -1,4 +1,4 @@
-"""Saved maps for nav_manager: names, paths and the list shown in smabo-web.
+"""Saved maps for nav_manager: names, paths and the list shown in smabo-ros's control screen.
 
 Pure Python (no ROS) so it can be tested anywhere. A map is the pair
 ``<maps_dir>/<name>.yaml`` + ``<name>.pgm`` that nav2_map_server's

@@ -1,37 +1,83 @@
-# Bring up the full smabo ROS 2 graph (rosbridge + Nav2 + MoveIt2 + odom).
+# smabo-ros: core, nav (Nav2, SLAM / AMCL) and plan (MoveIt2), one container each.
 #
-#   docker compose build
-#   docker compose up
+#   SMABO_HUB_URL=ws://smabo-app.local:9090/ docker compose up
 #
-# rosbridge is exposed on :9090 (host networking) for smabo-web's Navigation /
-# Motion Plan tabs. To join the phone's hub, pass its address:
-#   docker compose run --rm smabo-ros ros2 launch smabo_bringup bringup.launch.py hub_url:=ws://<phone>:9090/
-# This repo is mounted for live editing; the entrypoint rebuilds the workspace
-# if needed.
+# nav and plan stay up; Nav2 / MoveIt2 in them are started and stopped on their own
+# from smabo-ros's control screen (Start Nav2 / Start MoveIt), so either or both run.
+# Each runs on the robot model it uses (smabo_description/robots/<name>.yaml, or a
+# path to your own file inside the repo, which is mounted): SMABO_NAV_ROBOT (default
+# mobile: the mobile base with LD19) and SMABO_PLAN_ROBOT (default arm), also chosen
+# on the screen. SMABO_ROBOT (default base) is the model at start: the stacks it has
+# start right away on it. Only one of them? docker compose up core nav (or core
+# plan); to build only what you use: docker compose build core nav
+#
+# rosbridge (:9090) and smabo-ros's control screen (http://<this PC>:9091/,
+# Navigation / Motion Plan) are exposed with host networking; the containers talk
+# ROS 2 (DDS) to each other on the same host network. SMABO_HUB_URL is smabo-app's
+# hub on the phone. This repo is mounted for live editing; the entrypoint rebuilds
+# the workspace if needed.
+#
+# Other settings (environment): SMABO_ROBOTS_DIR (more models to choose from: a folder
+# inside the repo, as the container sees it), SMABO_MAP (nav: a saved map to navigate
+# on when it first starts),
+# SMABO_PLAN_SIM=true (plan: simulate the arm without the ESP32), ROS_DOMAIN_ID.
+
+x-smabo: &smabo
+  build: &build
+    context: .
+    dockerfile: docker/Dockerfile
+  network_mode: host          # rosbridge :9090 + DDS discovery on the LAN
+  environment: &env
+    ROS_DOMAIN_ID: ${ROS_DOMAIN_ID:-0}
+    SMABO_WS: /opt/smabo_ws
+    SMABO_ROBOT: ${SMABO_ROBOT:-base}
+    # maps saved from smabo-ros's control screen (nav_manager) — kept on the host
+    SMABO_MAPS_DIR: /opt/smabo_maps
+    # Fast DDS: UDPv4 only, no shared memory (a node could hang in publish();
+    # see docker/fastdds_udp.xml)
+    FASTRTPS_DEFAULT_PROFILES_FILE: /opt/smabo_ws/src/smabo-ros/docker/fastdds_udp.xml
+  volumes:
+    - ./:/opt/smabo_ws/src/smabo-ros:rw
+    - ${HOME}/smabo-maps:/opt/smabo_maps:rw
+  restart: "no"
+  stdin_open: true
+  tty: true
+
 services:
-  smabo-ros:
+  core:
+    <<: *smabo
     build:
-      context: .
-      dockerfile: docker/Dockerfile
-    image: smabo-ros:humble
-    network_mode: host          # rosbridge :9090 + DDS discovery on the LAN
+      <<: *build
+      target: core
+    image: smabo-ros:humble-core
     environment:
-      - ROS_DOMAIN_ID=0
-      - SMABO_WS=/opt/smabo_ws
+      <<: *env
+      SMABO_HUB_URL: ${SMABO_HUB_URL:-}
+      SMABO_NAV_ROBOT: ${SMABO_NAV_ROBOT:-mobile}
+      SMABO_PLAN_ROBOT: ${SMABO_PLAN_ROBOT:-arm}
+      SMABO_ROBOTS_DIR: ${SMABO_ROBOTS_DIR:-}
       # WebRTC: try ICE paths on this network first. 192.168.64.0/24 is Docker
       # Desktop's (macOS) direct VM<->Mac link; without it ICE tends to pick a
       # path through Docker's NAT that drops after ~30 s. Harmless elsewhere
       # (other interfaces stay as fallbacks). Empty = no preference.
-      - SMABO_ICE_PREFER=${SMABO_ICE_PREFER-192.168.64.0/24}
-      # maps saved from smabo-web's Nav tab (nav_manager) — kept on the host
-      - SMABO_MAPS_DIR=/opt/smabo_maps
-      # Fast DDS: UDPv4 only, no shared memory (a node could hang in publish();
-      # see docker/fastdds_udp.xml)
-      - FASTRTPS_DEFAULT_PROFILES_FILE=/opt/smabo_ws/src/smabo-ros/docker/fastdds_udp.xml
-    volumes:
-      - ./:/opt/smabo_ws/src/smabo-ros:rw
-      - ${HOME}/smabo-maps:/opt/smabo_maps:rw
-    # default CMD launches bringup; override for sim/slam, e.g.:
-    #   docker compose run --rm smabo-ros ros2 launch smabo_bringup bringup.launch.py sim:=true
-    stdin_open: true
-    tty: true
+      SMABO_ICE_PREFER: ${SMABO_ICE_PREFER-192.168.64.0/24}
+
+  nav:
+    <<: *smabo
+    build:
+      <<: *build
+      target: nav
+    image: smabo-ros:humble-nav
+    environment:
+      <<: *env
+      SMABO_MAP: ${SMABO_MAP:-}
+
+  plan:
+    <<: *smabo
+    build:
+      <<: *build
+      target: plan
+    image: smabo-ros:humble-plan
+    environment:
+      <<: *env
+      SMABO_PLAN_SIM: ${SMABO_PLAN_SIM:-false}

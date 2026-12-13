@@ -1,5 +1,5 @@
 # Placeholder 10 m x 10 m empty map (all free) so Nav2 + AMCL can start before
-# a real map is built. Build and save a real one from smabo-web's Navigation tab.
+# a real map is built. Build and save a real one from smabo-ros's control screen's Navigation tab.
 image: empty_map.pgm
 mode: trinary
 resolution: 0.05

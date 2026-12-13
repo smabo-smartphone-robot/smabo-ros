@@ -12,7 +12,7 @@ amcl:
     global_frame_id: map
     scan_topic: scan
     # Start localised at the map origin (where smabo-sim spawns, and where the
-    # robot sits when a map is recorded from its start). Re-set from smabo-web
+    # robot sits when a map is recorded from its start). Re-set from smabo-ros's control screen
     # (/initialpose) if the robot starts elsewhere.
     set_initial_pose: true
     initial_pose: {x: 0.0, y: 0.0, z: 0.0, yaw: 0.0}
@@ -135,7 +135,7 @@ local_costmap:
       update_frequency: 5.0
       publish_frequency: 2.0
       # send the whole grid every time: otherwise changes only go out on
-      # costmap_updates, which smabo-web does not read (it kept an old costmap)
+      # costmap_updates, which smabo-ros's control screen does not read (it kept an old costmap)
       always_send_full_costmap: true
       rolling_window: true
       width: 3

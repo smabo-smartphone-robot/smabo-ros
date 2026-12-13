@@ -1,0 +1,1613 @@
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+/* ===== Theme tokens =====
+   Dark is the default. Light applies when the OS prefers it (theme "auto",
+   no data-theme attribute) or when the user picks it (data-theme="light").
+   See src/theme.ts. Write colours with these tokens, never as literals. */
+:root {
+  color-scheme: dark;
+  /* warm graphite neutrals: one gray family, tinted slightly warm */
+  --bg: #121210;                     /* app background, behind the panes */
+  --bg2: #1a1a17;                    /* pane surface */
+  --bg3: #24231f;                    /* insets: cards in a pane, inputs */
+  --bg4: #2d2c27;                    /* hover on insets */
+  --border: #302e29;
+  --border-strong: #423f38;
+  --line: var(--border);
+  --text: #ecebe5;
+  --dim: #8e8b82;
+  --muted: var(--dim);
+
+  /* one accent; the rest are status colours only */
+  --primary: #f0843c;                /* signal orange */
+  --primary-ink: #1a0d04;            /* text on primary */
+  --cyan: var(--primary);            /* legacy name: values / active / focus */
+  --accent: #e5484d;                 /* danger: stop, errors */
+  --orange: #d9ad4a;                 /* warning / secondary series */
+  --green: #5bb974;
+  --info: #7fa6d6;                   /* negative axis on bar charts */
+
+  --canvas: #0e0e0c;                 /* drawing surfaces (trail map) */
+  --pad-fill: rgba(240, 132, 60, .06);
+  --knob-edge: #fff;
+  --grid: #2a2924;                   /* 3D grid */
+  --grid-center: #3b3932;
+
+  --shadow-pane: 0 1px 0 rgba(255, 255, 255, .035) inset, 0 10px 30px -18px rgba(0, 0, 0, .9);
+  --shadow-pop: 0 1px 0 rgba(255, 255, 255, .05) inset, 0 18px 48px -12px rgba(0, 0, 0, .75);
+  --ring: 0 0 0 3px color-mix(in srgb, var(--primary) 30%, transparent);
+  --grain-opacity: .05;
+
+  --font-sans: "Geist", "Hiragino Sans", "Noto Sans JP", system-ui, sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --r-sm: 6px;                       /* buttons, inputs */
+  --r-md: 10px;                      /* cards in a pane */
+  --r-lg: 14px;                      /* panes, dialogs */
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    color-scheme: light;
+    --bg: #ebe8e1;
+    --bg2: #faf9f6;
+    --bg3: #f1efe9;
+    --bg4: #e7e4dc;
+    --border: #dedad0;
+    --border-strong: #cbc6ba;
+    --text: #1d1c19;
+    --dim: #6f6b62;
+    --primary: #d9631c;
+    --primary-ink: #fff;
+    --accent: #d1343b;
+    --orange: #b07f12;
+    --green: #2f8a4a;
+    --info: #3f6fa8;
+    --canvas: #f6f4ef;
+    --pad-fill: rgba(217, 99, 28, .06);
+    --knob-edge: #fff;
+    --grid: #dcd8ce;
+    --grid-center: #bfb9ab;
+    --shadow-pane: 0 1px 0 rgba(255, 255, 255, .8) inset, 0 1px 2px rgba(60, 45, 20, .06), 0 10px 24px -16px rgba(60, 45, 20, .25);
+    --shadow-pop: 0 1px 0 rgba(255, 255, 255, .9) inset, 0 20px 50px -14px rgba(60, 45, 20, .35);
+    --grain-opacity: .035;
+  }
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #ebe8e1;
+  --bg2: #faf9f6;
+  --bg3: #f1efe9;
+  --bg4: #e7e4dc;
+  --border: #dedad0;
+  --border-strong: #cbc6ba;
+  --text: #1d1c19;
+  --dim: #6f6b62;
+  --primary: #d9631c;
+  --primary-ink: #fff;
+  --accent: #d1343b;
+  --orange: #b07f12;
+  --green: #2f8a4a;
+  --info: #3f6fa8;
+  --canvas: #f6f4ef;
+  --pad-fill: rgba(217, 99, 28, .06);
+  --knob-edge: #fff;
+  --grid: #dcd8ce;
+  --grid-center: #bfb9ab;
+  --shadow-pane: 0 1px 0 rgba(255, 255, 255, .8) inset, 0 1px 2px rgba(60, 45, 20, .06), 0 10px 24px -16px rgba(60, 45, 20, .25);
+  --shadow-pop: 0 1px 0 rgba(255, 255, 255, .9) inset, 0 20px 50px -14px rgba(60, 45, 20, .35);
+  --grain-opacity: .035;
+}
+
+html.theme-switching *,
+html.theme-switching *::before,
+html.theme-switching *::after {
+  transition: none !important;
+}
+
+body {
+  font-family: monospace;
+  background: var(--bg);
+  color: var(--text);
+  height: 100vh;
+  overflow: hidden;
+}
+
+#root {
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* ===== Header ===== */
+header {
+  background: var(--bg2);
+  border-bottom: 1px solid var(--border);
+  padding: 8px 12px;
+  flex-shrink: 0;
+}
+
+.hrow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+h1 {
+  font-size: .9rem;
+  color: var(--accent);
+  letter-spacing: .1em;
+  white-space: nowrap;
+}
+
+/* ===== Tab Nav ===== */
+.tab-nav {
+  display: flex;
+  background: var(--bg2);
+  border-bottom: 1px solid var(--border);
+  overflow-x: auto;
+  flex-shrink: 0;
+}
+
+.tab-nav button {
+  padding: 8px 16px;
+  background: none;
+  border: none;
+  border-bottom: 2px solid transparent;
+  color: var(--dim);
+  cursor: pointer;
+  font-family: monospace;
+  font-size: .85rem;
+  white-space: nowrap;
+  transition: color .15s, border-color .15s;
+}
+
+.tab-nav button:hover {
+  color: var(--text);
+}
+
+.tab-nav button.active {
+  color: var(--cyan);
+  border-bottom-color: var(--cyan);
+}
+
+/* ===== Tab Panels ===== */
+.tab-panels {
+  flex: 1;
+  overflow: hidden;
+  position: relative;
+  min-height: 0;
+}
+
+.tab-panel {
+  display: none;
+  height: 100%;
+  overflow: auto;
+  padding: 12px;
+}
+
+.tab-panel.active {
+  display: block;
+}
+
+/* ===== Buttons ===== */
+button {
+  background: var(--bg3);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 5px 12px;
+  cursor: pointer;
+  font-family: monospace;
+  font-size: .8rem;
+  transition: background .15s, border-color .15s;
+}
+
+button:hover {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;            /* readable on red in both themes */
+}
+
+button.danger {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+button.danger:hover {
+  opacity: 0.8;
+}
+
+/* ===== Inputs ===== */
+input, select, textarea {
+  background: var(--bg3);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 5px 8px;
+  font-family: monospace;
+  font-size: .8rem;
+  outline: none;
+}
+
+input:focus, select:focus, textarea:focus {
+  border-color: var(--cyan);
+}
+
+input[type="range"] {
+  background: none;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  accent-color: var(--cyan);
+}
+
+input[type="checkbox"] {
+  accent-color: var(--cyan);
+  width: 14px;
+  height: 14px;
+  cursor: pointer;
+}
+
+/* ===== Status Dot ===== */
+.dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--dim);
+  flex-shrink: 0;
+}
+
+.dot.connected {
+  background: var(--green);
+}
+
+.dot.connecting {
+  background: var(--orange);
+  animation: blink 0.8s infinite;
+}
+
+.dot.error {
+  background: var(--accent);
+}
+
+@keyframes blink {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.2; }
+}
+
+/* ===== Toast ===== */
+.toast-container {
+  position: fixed;
+  bottom: 16px;
+  right: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  z-index: 9999;
+  pointer-events: none;
+}
+
+.toast {
+  background: var(--bg3);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 8px 14px;
+  font-size: .82rem;
+  opacity: 0;
+  transform: translateX(40px);
+  transition: opacity .25s, transform .25s;
+  pointer-events: none;
+  max-width: 280px;
+  white-space: pre-wrap;
+}
+
+.toast.show {
+  opacity: 1;
+  transform: translateX(0);
+}
+
+.toast.ok {
+  border-color: var(--green);
+  color: var(--green);
+}
+
+.toast.err {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+/* ===== Cards ===== */
+.card {
+  background: var(--bg2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 12px;
+}
+
+.card-title {
+  font-size: .75rem;
+  color: var(--cyan);
+  letter-spacing: .08em;
+  margin-bottom: 8px;
+  text-transform: uppercase;
+}
+
+/* ===== Drag Handle ===== */
+.drag-handle {
+  cursor: grab;
+  color: var(--dim);
+  user-select: none;
+  flex-shrink: 0;
+  opacity: 0.6;
+  font-size: 1rem;
+  line-height: 1;
+}
+.drag-handle:active {
+  cursor: grabbing;
+  opacity: 1;
+}
+/* while moving an item (useDragOrder): like swapping workspace panes */
+[data-drag-state="source"] { opacity: .35; }
+[data-drag-state="over"] { outline: 2px solid var(--primary); outline-offset: -2px; }
+[data-drag-state="over"] > * { opacity: .6; }
+
+/* ===== Drive Tab ===== */
+.drive-layout {
+  display: flex;
+  gap: 12px;
+  height: 100%;
+}
+
+.drive-col-telem {
+  flex: 0 0 220px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.drive-col-joystick {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.drive-telem {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.telem-row {
+  display: flex;
+  justify-content: space-between;
+  font-size: .8rem;
+  padding: 2px 0;
+}
+
+.telem-label {
+  color: var(--dim);
+}
+
+.telem-val {
+  color: var(--cyan);
+  font-weight: bold;
+}
+
+.drive-center {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.joystick-hints {
+  display: flex;
+  gap: 6px;
+  font-size: .72rem;
+  color: var(--dim);
+}
+
+.joystick-hints span {
+  background: var(--bg3);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  padding: 1px 5px;
+}
+
+.speed-controls {
+  width: 100%;
+  max-width: 300px;
+}
+
+.speed-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: .78rem;
+  margin-bottom: 6px;
+}
+
+.speed-row label {
+  color: var(--dim);
+  width: 60px;
+  flex-shrink: 0;
+}
+
+.speed-row input[type="range"] {
+  flex: 1;
+}
+
+.speed-row .val {
+  color: var(--cyan);
+  width: 40px;
+  text-align: right;
+  flex-shrink: 0;
+}
+
+.stop-btn {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+  font-size: .9rem;
+  padding: 6px 24px;
+  font-weight: bold;
+  width: 100%;
+}
+
+.stop-btn:hover {
+  opacity: 0.85;
+}
+
+.drive-right {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+/* ===== Sensors Tab ===== */
+.sensors-layout {
+  display: grid;
+  /* auto-fit: a single card (e.g. camera-only panel) stretches to the full width */
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 12px;
+  align-items: start;
+}
+
+.sensor-card {
+  background: var(--bg2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 12px;
+}
+
+.sensor-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.sensor-title {
+  font-size: .75rem;
+  color: var(--cyan);
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+
+.live-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--dim);
+}
+
+.live-dot.live {
+  background: var(--green);
+  animation: blink 1s infinite;
+}
+
+.imu-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+  font-size: .8rem;
+}
+
+.imu-label {
+  color: var(--dim);
+  width: 60px;
+  flex-shrink: 0;
+}
+
+.imu-val {
+  color: var(--cyan);
+  width: 60px;
+  text-align: right;
+  flex-shrink: 0;
+}
+
+.imu-bar-wrap {
+  flex: 1;
+  position: relative;
+  height: 8px;
+  background: var(--bg3);
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.imu-bar {
+  position: absolute;
+  top: 0;
+  height: 100%;
+  background: var(--cyan);
+  border-radius: 4px;
+}
+
+.imu-section-label {
+  font-size: .72rem;
+  color: var(--dim);
+  margin: 8px 0 4px;
+  text-transform: uppercase;
+  letter-spacing: .06em;
+}
+
+.gps-row {
+  display: flex;
+  justify-content: space-between;
+  font-size: .8rem;
+  padding: 3px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.gps-row:last-child {
+  border-bottom: none;
+}
+
+.gps-label {
+  color: var(--dim);
+}
+
+.gps-val {
+  color: var(--green);
+}
+
+.camera-img {
+  width: 100%;
+  border-radius: 4px;
+  display: block;
+}
+
+.camera-placeholder {
+  color: var(--dim);
+  font-size: .8rem;
+  padding: 20px;
+  text-align: center;
+  border: 1px dashed var(--border);
+  border-radius: 4px;
+}
+
+/* ===== Vision Tab ===== */
+.vision-layout {
+  display: grid;
+  /* min(280px,100%) lets a column shrink below 280px on very narrow viewports
+     so cards never overflow horizontally. */
+  grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr));
+  gap: 12px;
+  align-items: start;
+}
+
+.vision-preview {
+  grid-column: 1 / -1;
+}
+
+.vision-frame {
+  position: relative;
+  display: inline-block;
+  width: 100%;
+  margin-bottom: 8px;
+}
+
+.vision-bbox {
+  position: absolute;
+  border: 3px solid #39ff14;
+  border-radius: 2px;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, .6), 0 0 8px rgba(57, 255, 20, .5);
+  pointer-events: none;
+}
+
+.vision-bbox-label {
+  position: absolute;
+  top: -17px;
+  left: -3px;
+  font-size: .7rem;
+  font-weight: 700;
+  line-height: 1;
+  padding: 2px 5px;
+  background: #39ff14;
+  color: #001016;
+  border-radius: 2px;
+  white-space: nowrap;
+}
+
+/* Minimum-size reference rectangle — shown in the bottom-right of the camera
+   preview. Anything smaller than this box is filtered out by min_area_frac. */
+.vision-min-size {
+  position: absolute;
+  bottom: 4px;
+  right: 4px;
+  border: 2px dashed rgba(255, 200, 0, 0.85);
+  background: rgba(255, 200, 0, 0.08);
+  pointer-events: none;
+  min-width: 3px;
+  min-height: 3px;
+}
+
+/* Target-size reference rectangle — shown centered in the camera preview
+   while Drive follow is on. This is the apparent size drive follow tries to
+   hold by moving forward/back (drive.target_area_frac). */
+.vision-target-size {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  border: 2px dashed rgba(0, 200, 255, 0.85);
+  background: rgba(0, 200, 255, 0.08);
+  pointer-events: none;
+  min-width: 3px;
+  min-height: 3px;
+}
+
+/* ===== Arm Tab ===== */
+.arm-layout {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.arm-header {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.arm-servos {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 10px;
+}
+
+.servo-card {
+  background: var(--bg2);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 10px;
+}
+
+.servo-card--free {
+  opacity: .45;
+  border-color: var(--line);
+}
+
+.arm-servos--disconnected {
+  opacity: .35;
+  pointer-events: none;
+}
+
+.servo-name {
+  font-size: .8rem;
+  color: var(--orange);
+  margin-bottom: 6px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.servo-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: .78rem;
+}
+
+.servo-row label {
+  color: var(--dim);
+  width: 80px;
+  flex-shrink: 0;
+}
+
+.servo-row input[type="range"] {
+  flex: 1;
+}
+
+.servo-val {
+  color: var(--cyan);
+  width: 45px;
+  text-align: right;
+  flex-shrink: 0;
+}
+
+/* ===== Config Tab ===== */
+.config-layout {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+details {
+  background: var(--bg2);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+summary {
+  padding: 10px 12px;
+  cursor: pointer;
+  font-size: .82rem;
+  color: var(--cyan);
+  user-select: none;
+  outline: none;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+summary::before {
+  content: '▶';
+  font-size: .65rem;
+  transition: transform .15s;
+}
+
+details[open] > summary::before {
+  transform: rotate(90deg);
+}
+
+.config-section {
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border-top: 1px solid var(--border);
+}
+
+.config-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: .8rem;
+  /* wrap controls below the label on narrow cards so nothing overflows */
+  flex-wrap: wrap;
+}
+
+.config-field label {
+  color: var(--dim);
+  /* shrink the label on narrow widths instead of forcing overflow */
+  flex: 1 1 140px;
+  min-width: 0;
+}
+
+.config-field input[type="number"],
+.config-field input[type="text"],
+.config-field select {
+  width: 140px;
+  max-width: 100%;
+  flex-shrink: 0;
+}
+
+/* range + value rows (e.g. Detection rate, Min size): let the slider shrink so
+   the value never overflows the card. */
+.config-field input[type="range"] {
+  flex: 1 1 120px;
+  min-width: 0;
+}
+
+.config-field .val {
+  flex-shrink: 0;
+  min-width: 76px;
+  text-align: right;
+  white-space: nowrap;
+  color: var(--text);
+}
+
+/* settings shown under a Behaviors toggle — visually nested under it */
+.behavior-settings {
+  margin: 2px 0 10px;
+  padding-left: 10px;
+  border-left: 2px solid var(--border);
+}
+
+.config-full-json {
+  font-size: .75rem;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 10px;
+  overflow: auto;
+  max-height: 300px;
+  color: var(--text);
+  user-select: all;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.config-sub {
+  font-size: .73rem;
+  color: var(--dim);
+  margin: 8px 0 3px;
+}
+
+.stage-badge {
+  font-size: .68rem;
+  color: var(--dim);
+  white-space: nowrap;
+}
+
+.staged-notice {
+  font-size: .75rem;
+  color: var(--orange);
+  padding: 4px 8px;
+  background: var(--bg3);
+  border-radius: 4px;
+  border: 1px solid var(--orange);
+}
+
+/* ===== Log Tab ===== */
+.log-layout {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  gap: 8px;
+}
+
+.log-toolbar {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.log-toolbar input {
+  flex: 1;
+  min-width: 0;
+}
+
+.log-list {
+  flex: 1;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  font-size: .75rem;
+  min-height: 0;
+}
+
+.log-entry {
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--border);
+  line-height: 1.5;
+  word-break: break-all;
+}
+
+.log-entry:last-child {
+  border-bottom: none;
+}
+
+.log-entry.recv {
+  background: rgba(0, 188, 212, 0.05);
+}
+
+.log-entry.sent {
+  background: rgba(76, 175, 80, 0.08);
+}
+
+.log-entry.info {
+  color: var(--dim);
+}
+
+.log-topic {
+  font-weight: bold;
+  color: var(--cyan);
+  margin-right: 6px;
+}
+
+.log-msg-json {
+  color: var(--dim);
+  font-size: .72rem;
+  display: block;
+  padding-left: 12px;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+/* ===== Log Footer ===== */
+.log-footer {
+  background: var(--bg2);
+  border-top: 1px solid var(--border);
+  padding: 8px 12px;
+  flex-shrink: 0;
+}
+
+.log-send-form {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.log-send-form textarea {
+  flex: 1;
+  resize: none;
+  height: 36px;
+  font-size: .78rem;
+  padding: 4px 8px;
+}
+
+/* ===== Face Tab ===== */
+.face-layout {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-width: 560px;
+}
+
+.expr-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.expr-hint {
+  font-size: .8rem;
+  color: var(--dim);
+}
+
+/* ===== Expression editor (Config → Phone → Edit expressions) =====
+   The list, actions and preview sit beside the fields (above them on a narrow
+   pane); only the fields scroll, so the preview stays in view while editing. */
+.expr-editor { container: expr-editor / inline-size; }
+.expr-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+.expr-side {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.expr-preview {
+  display: block;
+  width: 100%;
+  max-width: 320px;
+  height: auto;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+}
+.expr-fields {
+  min-width: 0;
+  max-height: 50vh;
+  max-height: 50dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 6px 8px 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg3);
+}
+.expr-fields:focus { outline: none; }
+.expr-fields:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+@container expr-editor (min-width: 560px) {
+  .expr-body { grid-template-columns: minmax(200px, 260px) minmax(0, 1fr); align-items: start; }
+  .expr-preview { max-width: none; }
+  .expr-fields { max-height: 70vh; max-height: 70dvh; }
+}
+
+.say-input-row {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.say-input-row input {
+  flex: 1;
+  min-width: 0;
+}
+
+.say-history {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.say-history-item {
+  font-size: .8rem;
+  padding: 4px 8px;
+  background: var(--bg3);
+  border-radius: 4px;
+  cursor: pointer;
+  color: var(--dim);
+  border: 1px solid transparent;
+}
+
+.say-history-item:hover {
+  color: var(--text);
+  border-color: var(--border);
+}
+
+/* ===== Recognized speech (app → web) ===== */
+.recognized-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.recognized-item {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  font-size: .85rem;
+  padding: 4px 8px;
+  background: var(--bg3);
+  border-radius: 4px;
+}
+
+.recognized-time {
+  font-size: .7rem;
+  color: var(--dim);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.recognized-text {
+  color: var(--text);
+  word-break: break-word;
+}
+
+/* ===== Gaze pad (web → app, /look_at) ===== */
+.gaze-pad {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.gaze-center-btn {
+  font-size: .72rem;
+  padding: 3px 12px;
+}
+
+/* ===== ESP32 comm check ===== */
+.esp32-check-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0;
+}
+
+.esp32-check-label {
+  font-size: .8rem;
+  color: var(--dim);
+  /* takes the room left and wraps on a narrow screen, so the value and
+     the Ping button stay inside */
+  flex: 1;
+  min-width: 0;
+}
+
+.esp32-check-val {
+  white-space: nowrap;
+  font-size: .82rem;
+  color: var(--text);
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.esp32-check-row button { flex: none; }
+
+.live-dot.err {
+  background: var(--accent);
+}
+
+/* ===== Misc ===== */
+.msg-rate {
+  font-size: .75rem;
+  color: var(--dim);
+  white-space: nowrap;
+}
+
+.theme-toggle {
+  margin-left: auto;
+  white-space: nowrap;
+}
+
+.no-data {
+  color: var(--dim);
+  font-size: .8rem;
+  padding: 20px;
+  text-align: center;
+}
+
+/* ===== Nav / Motion Plan tabs (rosbridge 3D) ===== */
+.nav-layout {
+  display: flex;
+  gap: 12px;
+  height: 100%;
+  min-height: 0;
+}
+
+.nav-controls {
+  width: 320px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow: auto;
+}
+
+.nav-viewer {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+/* Motion Plan's controls */
+.nav-controls--wide { width: 380px; }
+
+/* a narrow pane: the controls go above the view, at the pane's full width
+   (side by side, the fixed-width controls pushed the SLAM / Navigation
+   sub-tabs out of sight and squeezed the view to nothing) */
+@container (max-width: 640px) {
+  .nav-layout { flex-direction: column; height: auto; }
+  .nav-controls { width: auto; overflow: visible; }
+  .nav-viewer { min-height: 360px; }
+}
+
+.viewer3d {
+  flex: 1;
+  min-height: 320px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg2);
+  overflow: hidden;
+}
+
+.nav-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.nav-field {
+  display: flex;
+  flex-direction: column;
+  font-size: .7rem;
+  color: var(--dim);
+  gap: 2px;
+}
+
+.nav-status {
+  font-size: .75rem;
+  color: var(--cyan);
+}
+
+.nav-hint {
+  font-size: .7rem;
+  color: var(--dim);
+  line-height: 1.4;
+}
+
+.nav-step {
+  font-size: .72rem;
+  font-weight: 600;
+  margin-top: 2px;
+}
+
+.nav-row input.invalid {
+  border-color: var(--accent);
+}
+
+/* the view plus the pointer's coordinates on top of it */
+.nav-viewer-box {
+  flex: 1;
+  display: flex;
+  position: relative;
+  min-height: 320px;
+}
+.nav-hover {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  padding: 4px 8px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--bg3) 85%, transparent);
+  border: 1px solid var(--border);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: .7rem;
+  font-variant-numeric: tabular-nums;
+  white-space: pre;
+  pointer-events: none;
+}
+
+.nav-viewer-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.nav-tools {
+  display: flex;
+  gap: 6px;
+}
+
+.nav-tools button.active {
+  border-color: var(--cyan);
+  color: var(--cyan);
+}
+
+/* SLAM / Navigation sub-tabs inside the Navigation tab */
+.nav-subtabs {
+  display: flex;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.nav-subtabs button {
+  flex: 1;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--dim);
+  padding: 6px 0;
+  font-weight: 600;
+}
+.nav-subtabs button + button { border-left: 1px solid var(--border); }
+.nav-subtabs button.active {
+  background: var(--bg3);
+  color: var(--cyan);
+  box-shadow: inset 0 -2px 0 var(--cyan);
+}
+
+/* "stop the other one?" before switching between SLAM and Navigation */
+.nav-confirm {
+  flex-basis: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border: 1px solid var(--orange);
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--orange) 10%, transparent);
+  font-size: .75rem;
+  line-height: 1.4;
+}
+
+/* layer switches, folded into the view's top-right corner */
+.nav-display {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  max-width: calc(100% - 16px);
+  padding: 4px 8px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--bg3) 88%, transparent);
+  border: 1px solid var(--border);
+  font-size: .72rem;
+}
+.nav-display summary {
+  cursor: pointer;
+  font-weight: 600;
+  user-select: none;
+}
+.nav-display .nav-layers { margin-top: 4px; }
+
+.nav-layers {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2px 8px;
+  font-size: .72rem;
+}
+
+.nav-layers label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* Motion Plan tab: activity log */
+.plan-log {
+  font-size: .7rem;
+  line-height: 1.5;
+  max-height: 140px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 4px 6px;
+  background: var(--bg2);
+}
+
+.split-divider {
+  border-radius: 3px;
+  transition: background .12s;
+  touch-action: none;
+}
+
+.split-divider:hover,
+.split-divider:focus-visible {
+  background: var(--cyan);
+  outline: none;
+}
+
+.pane {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.pane-head {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 4px 2px 10px;
+  background: var(--bg2);
+  border-bottom: 1px solid var(--border);
+  user-select: none;
+}
+
+.pane-title {
+  flex: 1;
+  font-size: .7rem;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--cyan);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pane-btn,
+.pane-btn:hover {
+  background: transparent;
+  border: none;
+  color: var(--dim);
+  padding: 1px 6px;
+  font-size: .85rem;
+  line-height: 1.2;
+}
+
+.pane-btn:hover { color: var(--text); }
+
+.pane-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 10px;
+  container-type: inline-size;   /* panels can adapt to their own width */
+}
+
+.pane-body--flush {
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* ===== Connection panel ===== */
+.conn-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.conn-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: .8rem;
+}
+
+.conn-label { font-weight: bold; }
+.conn-detail { color: var(--dim); }
+
+/* tab contents inside a pane: use the pane's width, stack when it is narrow */
+.pane-body .face-layout { max-width: none; }
+
+@container (max-width: 520px) {
+  .drive-layout { flex-direction: column; height: auto; }
+  .drive-col-telem { flex: none; }
+}
+
+/* Wide layout: panes have a fixed size, so let content measure the full pane
+   (cqh) — e.g. a camera fits the pane instead of overflowing it. */
+.ws-root:not(.ws-root--narrow) .pane-body { container-type: size; }
+
+.pane-body .camera-img {
+  max-height: calc(100cqh - 64px);
+  object-fit: contain;
+  background: #000;
+}
+
+/* ESP32 Wi-Fi setup over Bluetooth */
+.improv-setup { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.improv-form { display: grid; gap: 8px; width: 100%; max-width: 320px; }
+.improv-form label { display: grid; gap: 4px; font-size: .78rem; }
+.improv-device { font-weight: 600; }
+.improv-actions { display: flex; gap: 8px; }
+.improv-msg { font-size: .78rem; }
+.improv-msg.err { color: var(--accent); }
+.improv-msg.ok { color: var(--green); }
+
+/* ===== Control ownership (Drive / Arm): one tab drives at a time ===== */
+.control-bar {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  margin-bottom: 8px; padding: 6px 10px; border-radius: 6px;
+  font-size: .8rem; border: 1px solid var(--border);
+  text-wrap: pretty;
+}
+.control-bar button { flex: none; font-size: .74rem; padding: 3px 10px; }
+.control-bar--other { border-color: var(--orange); color: var(--text); background: rgba(217, 173, 74, .08); }
+.control-bar--you { color: var(--dim); }
+
+/* ===== Workspace (src/workspace): panes side by side, each with every tab ===== */
+.ws-root {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  padding: 10px;
+  overflow: hidden;
+}
+.ws-root--narrow { flex-direction: column; gap: 10px; overflow: auto; }
+.ws-slot { display: flex; min-width: 0; min-height: 0; }
+.ws-root--narrow .ws-slot { flex: none; }
+.ws-root--narrow .ws-pane { min-height: 70vh; }
+.ws-tabbar { display: flex; align-items: flex-start; border-bottom: 1px solid var(--border); flex: 0 0 auto; }
+.ws-tabs { flex: 1; min-width: 0; border-bottom: none; flex-wrap: wrap; overflow: visible; }
+.ws-tabs button { padding: 8px 10px; }
+.ws-actions { padding-top: 5px; }
+.ws-actions { display: flex; gap: 2px; padding: 0 6px; flex: none; }
+.ws-grip { cursor: grab; user-select: none; }
+.ws-pane--drop { outline: 2px solid var(--primary); outline-offset: -2px; }
+.ws-pane--drop .tab-panels { opacity: .6; }
+.ws-col { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.ws-cell { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.ws-divider { position: relative; flex: 0 0 10px; }
+.ws-divider--col { cursor: col-resize; }
+.ws-divider--row { cursor: row-resize; }
+.ws-divider--col::after { top: 50%; left: 50%; width: 3px; height: 36px; transform: translate(-50%, -50%); }
+.ws-divider--row::after { top: 50%; left: 50%; height: 3px; width: 36px; transform: translate(-50%, -50%); }
+
+/* ===== Dialog (Connection) ===== */
+.dlg-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: grid;
+  place-items: start center;
+  padding: 6vh 16px 16px;
+  background: color-mix(in srgb, var(--bg) 55%, transparent);
+  backdrop-filter: blur(6px);
+}
+.dlg {
+  width: min(720px, 100%);
+  max-height: 88vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg2);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: 0 12px 48px rgba(0, 0, 0, .4);
+  overflow: hidden;
+}
+.dlg-top { display: flex; align-items: center; justify-content: space-between; padding: 8px 8px 8px 14px; border-bottom: 1px solid var(--border); }
+.dlg-title { font-weight: 600; }
+.dlg-body { overflow: auto; padding: 12px; }
+
+/* smabo-ros mode (Navigation / Motion Plan tabs) */
+.mode-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--bg3);
+}
+.mode-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.mode-text {
+  flex: 1;
+  min-width: 140px;
+  font-size: .8rem;
+}
+/* the robot model in use and the one this tab's stack uses */
+.model-picker {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  margin-top: 6px;
+  font-size: .75rem;
+  color: var(--dim);
+}
+.model-picker select { font-size: .75rem; }
+.model-error { flex-basis: 100%; color: var(--accent); }
+
+/* "!" hint badge: the hint shows while hovered or focused */
+.hint-icon {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 1px solid var(--border-strong);
+  color: var(--orange);
+  font: 700 .65rem/1 var(--font-sans);
+  cursor: help;
+  vertical-align: 1px;
+  transition: background .15s, border-color .15s;
+}
+.hint-icon:hover,
+.hint-icon:focus-visible {
+  background: var(--bg4);
+  border-color: var(--orange);
+  outline: none;
+}
+.hint-icon-tip {
+  position: absolute;
+  left: 0;
+  top: calc(100% + 6px);
+  z-index: 20;
+  width: max-content;
+  max-width: min(320px, 80vw);
+  padding: 8px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-sm);
+  background: var(--bg3);
+  box-shadow: var(--shadow-pop);
+  color: var(--text);
+  font: 400 .75rem/1.6 var(--font-sans);
+  white-space: normal;
+  text-align: left;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity .15s;
+}
+.hint-icon:hover .hint-icon-tip,
+.hint-icon:focus .hint-icon-tip {
+  opacity: 1;
+  visibility: visible;
+}

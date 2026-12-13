@@ -19,7 +19,7 @@ setup(
     zip_safe=True,
     maintainer="smabo",
     maintainer_email="daigaku.robot@gmail.com",
-    description="smabo nodes: odometry, MoveIt servo bridge, camera, Nav / mode managers.",
+    description="smabo nodes: odometry, MoveIt servo bridge, camera, Nav manager, stack monitor.",
     license="MIT",
     tests_require=["pytest"],
     entry_points={
@@ -29,8 +29,9 @@ setup(
             "webrtc_camera_node = smabo_ros.webrtc_camera_node:main",
             "robot_model_server = smabo_ros.robot_model_server:main",
             "nav_manager = smabo_ros.nav_manager:main",
-            "mode_manager = smabo_ros.mode_manager:main",
-            "vio_odom_node = smabo_ros.vio_odom_node:main",
+            "robot_manager = smabo_ros.robot_manager:main",
+            "stack_runner = smabo_ros.stack_runner:main",
+            "ui_server = smabo_ros.ui_server:main",
         ],
     },
 )

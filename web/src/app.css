@@ -1,0 +1,7 @@
+/* The header of smabo-ros's control screen (the rest comes from smabo-web's styles). */
+.ros-ui-header { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 10px 16px; border-bottom: 1px solid var(--border, #333); }
+.ros-ui-header h1 { font-size: 18px; margin: 0 8px 0 0; letter-spacing: -0.01em; }
+.ros-ui-header nav { display: flex; gap: 4px; }
+.ros-ui-header nav button { padding: 6px 12px; border-radius: 6px; border: 1px solid transparent; background: none; color: inherit; cursor: pointer; font: inherit; }
+.ros-ui-header nav button.active { border-color: currentColor; font-weight: 600; }
+.ros-ui-host { margin-left: auto; font-family: "Geist Mono", ui-monospace, monospace; font-size: 13px; opacity: .7; }

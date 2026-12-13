@@ -12,7 +12,7 @@ all the time (bringup). What changes is who provides the ``map`` frame and the
               saved map: /map from the file, map -> odom from AMCL
   off         neither (e.g. to drive by hand with only /odom)
 
-smabo-web drives it over rosbridge (the Nav tab):
+smabo-ros's control screen drives it over rosbridge (its Navigation tab):
 
   /web/nav/command → /nav/command  std_msgs/String, JSON:
       {"op": "mapping"}                      start SLAM (a new, empty map)

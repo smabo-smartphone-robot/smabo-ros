@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Publish this Mac as smabo-ros.local (mDNS) while smabo-ros runs in Docker Desktop.
 # Docker Desktop's containers cannot reach the LAN with multicast, so the Mac does it.
-# smabo-web then reaches rosbridge at smabo-ros.local:9090. Stop with Ctrl+C.
+# The PC is then reached as smabo-ros.local (optional: the PC's address works too). Ctrl+C to stop.
 #
 #   tools/announce_mdns.sh              # the address of en0 (else en1)
 #   tools/announce_mdns.sh 192.168.1.10 # a given address
