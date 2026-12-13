@@ -24,10 +24,8 @@ frame / signaling publishes happen straight from the asyncio thread.
 Each image is stamped with when the phone captured it, not when it was decoded
 here: the frame's RTP timestamp (the sender's capture clock) is mapped onto ROS
 time with smabo_ros_bridge's ClockSync (the offset seen on the fastest recent
-frame). Arrival alone jitters by up to a second when the host is busy, which
-visual-inertial odometry (OpenVINS, vio.launch.py) cannot absorb. What remains
-is a constant lag (the fastest encode + network + decode), estimated by
-OpenVINS as the camera-IMU time offset.
+frame). Arrival alone jitters by up to a second when the host is busy. What
+remains is a constant lag (the fastest encode + network + decode).
 
 aiortc is imported lazily by ``webrtc_hub``; without it the node logs a
 warning and idles (the rest of the graph still runs).

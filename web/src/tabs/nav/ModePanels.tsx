@@ -1,14 +1,14 @@
 // The Navigation tab's two sub-tabs: SLAM (build a map and save it) and Navigation
-// (navigate on a saved map with AMCL). Both run the same smabo-ros "nav" mode;
-// mode_manager starts it (with a map, or "" for SLAM) and, while it runs, nav_manager
-// switches between SLAM and AMCL without restarting Nav2:
+// (navigate on a saved map with AMCL). Both run in smabo-ros's nav container, which
+// runs Nav2 once it is started (Start Nav2); nav_manager there switches
+// between SLAM and AMCL without restarting Nav2:
 //   /web/nav/command (std_msgs/String, JSON) → {"op": "mapping" | "save" | "navigate" | "stop", "name"?}
 //   /nav/state       (std_msgs/String, JSON) ← {mode, map, maps, busy, message, maps_dir}
 import { useEffect, useRef, useState } from 'react';
 import { rosClient } from '../../ros/ros';
 import type { ConnStatus } from '../../ws/types';
-import { sendModeCommand, type ModeState } from '../../ros/useRosState';
-import { modeSummary } from '../../components/ModeBar';
+import type { RobotState, SavedMap } from '../../ros/useRosState';
+import { stackSummary, TONE_COLOR, StackControls } from '../../components/StackBar';
 import { usePersistentState } from '../../hooks/usePersistentState';
 import { useConnectThenStart } from '../../ros/useConnectThenStart';
 import { tr } from '../../i18n';
@@ -19,10 +19,12 @@ export interface NavManagerState {
   busy: boolean;
   message: string;
   maps_dir: string;
+  /** the saved maps, newest first */
+  maps?: SavedMap[];
 }
 
-/** nav_manager's state while the nav mode runs (its last /nav/state stays latched
- *  after it stops, so it is ignored otherwise). */
+/** nav_manager's state while the nav container runs (its last /nav/state stays
+ *  latched after it stops, so it is ignored otherwise). */
 export function useNavManager(rosStatus: ConnStatus, active: boolean): NavManagerState | null {
   const [latest, setLatest] = useState<NavManagerState | null>(null);
   useEffect(() => {
@@ -37,7 +39,7 @@ export function useNavManager(rosStatus: ConnStatus, active: boolean): NavManage
 const sendNav = (cmd: Record<string, unknown>) =>
   rosClient.publish('/nav/command', { data: JSON.stringify(cmd) });
 
-/** the value of "a new map by SLAM" in mode_manager's start command */
+/** "a new map by SLAM" (no saved map picked) */
 export const NEW_MAP = '';
 
 /** The saved map to keep selected: the current one while it still exists, else the newest. */
@@ -58,19 +60,17 @@ function savedAt(iso?: string): string {
   return Number.isNaN(d.getTime()) ? '' : d.toLocaleString();
 }
 
-const TONE_COLOR = { ok: 'var(--green)', busy: 'var(--orange)', off: 'var(--dim)', err: 'var(--accent)' };
-
 interface PanelProps {
   rosStatus: ConnStatus;
   host: string;              // smabo-ros, connected to by a Start button
-  mode: ModeState | null;
+  state: RobotState | null;
   nm: NavManagerState | null;
 }
 
 /** what is running, in this sub-tab's words */
-function StatusLine({ rosStatus, mode, nm }: PanelProps) {
-  let { text, tone } = modeSummary(rosStatus, mode);
-  if (nm && mode?.mode === 'nav' && mode.status === 'running') {
+function StatusLine({ rosStatus, state, nm }: PanelProps) {
+  let { text, tone } = stackSummary(rosStatus, state, 'nav');
+  if (nm && state?.stacks.nav.running) {
     text = nm.mode === 'mapping' ? tr('SLAM: building a map')
       : nm.mode === 'navigation' ? tr('Navigation: on {map}', { map: nm.map })
       : tr('Nav2 running, no map');
@@ -80,33 +80,28 @@ function StatusLine({ rosStatus, mode, nm }: PanelProps) {
     <>
       <div className="mode-bar">
         <span className="mode-dot" style={{ background: TONE_COLOR[tone] }} />
-        <span className="mode-text" title={mode?.message}>{text}</span>
+        <span className="mode-text">{text}</span>
       </div>
+      <StackControls stack="nav" rosStatus={rosStatus} state={state} />
       {nm?.message && <div className="nav-hint">{nm.message}</div>}
     </>
   );
 }
 
-function canCommand({ rosStatus, mode, nm }: PanelProps) {
-  const busy = mode?.status === 'starting' || mode?.status === 'stopping' || !!nm?.busy;
-  const navRunning = mode?.mode === 'nav' && mode.status === 'running';
-  // while nav runs, switching goes through nav_manager, which must have reported in
-  return rosStatus === 'connected' && !!mode && !busy && (!navRunning || !!nm);
+/** commands go to nav_manager, so the nav container must run and have reported in */
+function canCommand({ rosStatus, state, nm }: PanelProps) {
+  return rosStatus === 'connected' && !!state?.stacks.nav.running && !!nm && !nm.busy;
 }
 
 /** The one Start / Stop button: Stop while this sub-tab's side (SLAM or AMCL) runs,
- *  else Start (which stops Motion Plan, or switches over from the other side). */
-export function toggleState(want: 'mapping' | 'navigation', mode: ModeState | null, nm: NavManagerState | null):
-  'start' | 'stop' | 'starting' | 'stopping' {
-  if (mode?.mode === 'nav' && mode.status === 'starting') return 'starting';
-  if (mode?.status === 'stopping') return 'stopping';
-  return mode?.mode === 'nav' && mode.status === 'running' && nm?.mode === want ? 'stop' : 'start';
+ *  else Start (which switches over from the other side). */
+export function toggleState(want: 'mapping' | 'navigation', nm: NavManagerState | null): 'start' | 'stop' {
+  return nm?.mode === want ? 'stop' : 'start';
 }
 
 /** The warning to confirm before starting one side while the other runs, or null. */
-export function switchWarning(want: 'mapping' | 'navigation', mode: ModeState | null,
-  nm: NavManagerState | null, pick = ''): string | null {
-  if (!(mode?.mode === 'nav' && mode.status === 'running') || !nm) return null;
+export function switchWarning(want: 'mapping' | 'navigation', nm: NavManagerState | null, pick = ''): string | null {
+  if (!nm) return null;
   if (want === 'mapping' && nm.mode === 'navigation') {
     return tr('Navigation on "{map}" is running. Stop it and start SLAM?', { map: nm.map });
   }
@@ -121,18 +116,18 @@ function ToggleButton({ p, want, label, onStart, startOk = true, title, warning 
   onStart: () => void; startOk?: boolean; title?: string;
   warning?: string | null;   // asked first when set
 }) {
-  const st = toggleState(want, p.mode, p.nm);
+  const st = toggleState(want, p.nm);
   const [asking, setAsking] = useState(false);
   useEffect(() => { if (!warning) setAsking(false); }, [warning]);
   const ok = st === 'start' && canCommand(p) && startOk;
-  // also run after connecting, with smabo-ros's state by then: confirm a switch, or
+  // also run after connecting, with nav_manager's state by then: confirm a switch, or
   // do nothing when this side already runs (or, say, there is no saved map)
   const act = () => { if (!ok) return; if (warning) setAsking(true); else onStart(); };
   const { press, connecting } = useConnectThenStart(p.host, canCommand(p), act);
   const connected = p.rosStatus === 'connected';
   if (st === 'stop') {
     return (
-      <button className="danger" onClick={() => sendModeCommand({ op: 'stop' })}
+      <button className="danger" onClick={() => sendNav({ op: 'stop' })}
         disabled={p.rosStatus !== 'connected' || !!p.nm?.busy}>{tr('Stop')}</button>
     );
   }
@@ -140,7 +135,7 @@ function ToggleButton({ p, want, label, onStart, startOk = true, title, warning 
     <>
       <button onClick={press} disabled={connecting || asking || (connected && !ok)}
         title={connected ? title : tr('connects to smabo-ros, then starts')}>
-        {connecting ? tr('Connecting…') : st === 'starting' ? tr('Starting…') : st === 'stopping' ? tr('Stopping…') : label}
+        {connecting ? tr('Connecting…') : label}
       </button>
       {asking && warning && (
         <div className="nav-confirm" role="alertdialog" aria-label={tr('confirm switch')}>
@@ -166,17 +161,13 @@ export function saveOutcome(nm: NavManagerState | null, name: string, sawBusy: b
 }
 
 export function SlamPanel(p: PanelProps) {
-  const { mode, nm } = p;
+  const { nm } = p;
   const [name, setName] = useState(defaultName);
   const ready = canCommand(p);
-  const navRunning = mode?.mode === 'nav' && mode.status === 'running';
   const mapping = nm?.mode === 'mapping';
   const nameOk = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/.test(name);
-  const other = mode && mode.mode !== 'none' && mode.mode !== 'nav';
 
-  const start = () => (navRunning
-    ? sendNav({ op: 'mapping' })
-    : sendModeCommand({ op: 'start', mode: 'nav', map: NEW_MAP }));
+  const start = () => sendNav({ op: 'mapping' });
 
   // Save, then stop SLAM once the map is written (kept running when saving failed)
   const pending = useRef<{ name: string; sawBusy: boolean } | null>(null);
@@ -201,7 +192,7 @@ export function SlamPanel(p: PanelProps) {
     pending.current = null;
     setSaving(false);
     if (out === 'done') {
-      sendModeCommand({ op: 'stop' });
+      sendNav({ op: 'stop' });
       setName(defaultName());
     }
   }, [nm]);
@@ -212,8 +203,8 @@ export function SlamPanel(p: PanelProps) {
       <div className="nav-step">{tr('1. Build a map')}</div>
       <div className="nav-row">
         <ToggleButton p={p} want="mapping" label={tr('Start SLAM')} onStart={start}
-          warning={switchWarning('mapping', mode, nm)}
-          title={other ? tr('stops Motion Plan first') : tr('Start SLAM with an empty map')} />
+          warning={switchWarning('mapping', nm)}
+          title={tr('Start SLAM with an empty map')} />
       </div>
       <div className="nav-hint">{tr('Drive smabo around with smabo-web\'s Drive tab; the map grows in the view.')}</div>
 
@@ -234,19 +225,14 @@ export function SlamPanel(p: PanelProps) {
 }
 
 export function NavPanel(p: PanelProps) {
-  const { mode, nm } = p;
-  const maps = mode?.maps ?? [];
+  const { nm } = p;
+  const maps = nm?.maps ?? [];
   const [chosen, setChosen] = usePersistentState<string | null>('nav.mapPick', null,
     (v): v is string | null => v === null || typeof v === 'string');
-  const navRunning = mode?.mode === 'nav' && mode.status === 'running';
-  const navigating = navRunning && nm?.mode === 'navigation';
+  const navigating = nm?.mode === 'navigation';
   // while navigating, the map in use (stop to pick another)
   const pick = navigating && nm ? nm.map : pickStartMap(chosen === NEW_MAP ? null : chosen, maps);
-  const other = mode && mode.mode !== 'none' && mode.mode !== 'nav';
-
-  const start = () => (navRunning
-    ? sendNav({ op: 'navigate', name: pick })
-    : sendModeCommand({ op: 'start', mode: 'nav', map: pick }));
+  const start = () => sendNav({ op: 'navigate', name: pick });
 
   return (
     <>
@@ -263,8 +249,8 @@ export function NavPanel(p: PanelProps) {
       </div>
       <div className="nav-row">
         <ToggleButton p={p} want="navigation" label={tr('Start Navigation')} onStart={start} startOk={!!pick}
-          warning={switchWarning('navigation', mode, nm, pick)}
-          title={other ? tr('stops Motion Plan first') : tr('Navigate on this map (AMCL)')} />
+          warning={switchWarning('navigation', nm, pick)}
+          title={tr('Navigate on this map (AMCL)')} />
       </div>
     </>
   );

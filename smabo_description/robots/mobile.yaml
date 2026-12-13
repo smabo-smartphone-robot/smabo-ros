@@ -1,0 +1,6 @@
+# The mobile base for navigation: DG01D-E motors with encoders, the LD19 lidar
+# and the breadboard. The nav container runs (Nav2, SLAM / AMCL).
+mount: dg01d_e
+breadboard: true
+hand: false
+arm: null

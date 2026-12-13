@@ -7,8 +7,8 @@ import {
 } from '../ros/navScene';
 import type { TransformStamped } from '../ros/tfTree';
 import * as THREE from 'three';
-import { parseUrdf, getText, loadMeshes, RobotObject, type UrdfModel } from '../ros/robotModel';
-import { useModeState, useRobotDescription } from '../ros/useRosState';
+import { parseUrdf, loadMeshes, RobotObject, type UrdfModel } from '../ros/robotModel';
+import { useRobotState, useRobotDescription } from '../ros/useRosState';
 import type { ConnStatus } from '../ws/types';
 import { useThemeColors } from '../theme';
 import { SlamPanel, NavPanel, useNavManager } from './nav/ModePanels';
@@ -38,7 +38,7 @@ const INITPOSE_COV = (() => {
 })();
 
 /** The fixed joints of a URDF as TF transforms (what robot_state_publisher sends on
- *  /tf_static), so the laser frame is known for a previewed robot and right after a switch. */
+ *  /tf_static), so the laser frame is known as soon as the robot is shown. */
 function fixedJointTransforms(model: UrdfModel): TransformStamped[] {
   return model.joints.filter(j => j.type === 'fixed').map(j => {
     const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(j.rpy[0], j.rpy[1], j.rpy[2], 'ZYX'));
@@ -75,7 +75,7 @@ export function Nav() {
   colorsRef.current = colors;
 
   const [rosStatus, setRosStatus] = useState<ConnStatus>('disconnected');
-  const mode = useModeState(rosStatus);
+  const robot = useRobotState(rosStatus);
   const urdfText = useRobotDescription(rosStatus);
   const [sub, setSub] = usePersistentState<SubTab>('nav.subtab', 'slam', isSubTab);
   // a Nav2 goal is on its way (from Nav2 Goal until it is reached, rejected or cancelled)
@@ -90,21 +90,10 @@ export function Nav() {
 
   const [fixedFrame, setFixedFrame] = useState('');
   const [viewState, setViewState] = useState('');
-  const navRunning = mode?.mode === 'nav' && mode.status === 'running';
-  // the URDF is the navigation robot only once mode_manager has switched it (it reports
-  // the model then); with no mode running it is bringup's default (the arm), not shown here
-  const navModel = mode?.mode === 'nav' && mode.status !== 'error' && Object.keys(mode.model).length > 0;
-  // before that, the robot navigation would switch to (from robot_model_server), as a preview
-  const [previewUrdf, setPreviewUrdf] = useState<string | null>(null);
-  useEffect(() => {
-    if (rosStatus !== 'connected' || navModel || previewUrdf) return;
-    let alive = true;
-    getText('robot_description/nav').then(t => { if (alive) setPreviewUrdf(t); }).catch(() => {});
-    return () => { alive = false; };
-  }, [rosStatus, navModel, previewUrdf]);
-  useEffect(() => { if (rosStatus !== 'connected') setPreviewUrdf(null); }, [rosStatus]);
-  const preview = !navModel && !!previewUrdf;
-  const navUrdf = navModel ? urdfText : previewUrdf;
+  const navRunning = !!robot?.stacks.nav.running;
+  // core's URDF (robot_state_publisher: the running stacks' models merged), shown while
+  // it has the mobile base; an arm alone has no use for the navigation view
+  const navUrdf = robot && (robot.model.mount ?? 'none') !== 'none' ? urdfText : null;
   const canSend = rosStatus === 'connected' && navRunning;
   const nm = useNavManager(rosStatus, navRunning);
   // navigating on a saved map (AMCL), not building one
@@ -195,7 +184,7 @@ export function Nav() {
     return () => offs.forEach(off => off());
   }, [rosStatus]);
 
-  // the robot model: rebuilt whenever robot_state_publisher's URDF changes (mode switch)
+  // the robot model: rebuilt whenever robot_state_publisher's URDF changes
   useEffect(() => {
     const s = sceneRef.current;
     if (!s) return;
@@ -271,8 +260,8 @@ export function Nav() {
         </div>
 
         {sub === 'slam'
-          ? <SlamPanel rosStatus={rosStatus} host={host} mode={mode} nm={nm} />
-          : <NavPanel rosStatus={rosStatus} host={host} mode={mode} nm={nm} />}
+          ? <SlamPanel rosStatus={rosStatus} host={host} state={robot} nm={nm} />
+          : <NavPanel rosStatus={rosStatus} host={host} state={robot} nm={nm} />}
 
       </div>
 
@@ -282,8 +271,7 @@ export function Nav() {
             {tr('View')}
             <span style={{ fontWeight: 400, color: 'var(--dim)', marginLeft: 8 }}>
               {rosStatus !== 'connected' ? tr('Start SLAM or Navigation to show data')
-                : !navModel && !preview ? tr('start Navigation to show the robot')
-                : preview && !viewState ? tr('preview — Start Navigation to run Nav2')
+                : !navUrdf ? tr('no mobile base in the robot model (Start Nav2)')
                 : viewState || (fixedFrame ? `frame: ${fixedFrame}` : tr('waiting for /tf…'))}
             </span>
           </span>

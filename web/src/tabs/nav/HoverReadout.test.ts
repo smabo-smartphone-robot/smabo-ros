@@ -3,7 +3,6 @@ import { TfTree } from '../../ros/tfTree';
 import { framePoint } from '../../ros/navScene';
 import { hoverLines } from './HoverReadout';
 import { pickStartMap, NEW_MAP, saveOutcome, switchWarning, toggleState, type NavManagerState } from './ModePanels';
-import type { ModeState } from '../../ros/useRosState';
 
 const tf = (parent: string, child: string, x: number, y: number, yaw = 0) => ({
   header: { frame_id: parent },
@@ -54,8 +53,6 @@ describe('navigation start picker', () => {
 describe('SLAM / Navigation sub-tabs', () => {
   const nm = (o: Partial<NavManagerState>): NavManagerState =>
     ({ mode: 'mapping', map: '', busy: false, message: '', maps_dir: '', ...o });
-  const ms = (mode: ModeState['mode'], status: string): ModeState =>
-    ({ mode, status, message: '', model: {}, maps: [] } as ModeState);
 
   it('save then stop: stops only after nav_manager has saved this very map', () => {
     expect(saveOutcome(nm({ map: 'room', message: "saved map 'room'" }), 'room', false)).toBe('waiting');
@@ -66,28 +63,26 @@ describe('SLAM / Navigation sub-tabs', () => {
   });
 
   it('one button: Stop while its own side runs, else Start', () => {
-    expect(toggleState('mapping', ms('nav', 'running'), nm({ mode: 'mapping' }))).toBe('stop');
-    expect(toggleState('navigation', ms('nav', 'running'), nm({ mode: 'mapping' }))).toBe('start');
-    expect(toggleState('navigation', ms('nav', 'running'), nm({ mode: 'navigation' }))).toBe('stop');
-    expect(toggleState('mapping', ms('plan', 'running'), null)).toBe('start');
-    expect(toggleState('mapping', ms('nav', 'starting'), null)).toBe('starting');
-    expect(toggleState('mapping', ms('none', 'idle'), null)).toBe('start');
+    expect(toggleState('mapping', nm({ mode: 'mapping' }))).toBe('stop');
+    expect(toggleState('navigation', nm({ mode: 'mapping' }))).toBe('start');
+    expect(toggleState('navigation', nm({ mode: 'navigation' }))).toBe('stop');
+    expect(toggleState('mapping', nm({ mode: 'off' }))).toBe('start');
+    expect(toggleState('mapping', null)).toBe('start');
   });
 });
 
 describe('switching between SLAM and Navigation', () => {
   const nm = (mode: NavManagerState['mode'], map = ''): NavManagerState =>
     ({ mode, map, busy: false, message: '', maps_dir: '' });
-  const running = { mode: 'nav', status: 'running', message: '', model: {}, maps: [] } as ModeState;
 
   it('asks before stopping the other side', () => {
-    expect(switchWarning('mapping', running, nm('navigation', 'room'))).toContain('Navigation on "room" is running');
-    expect(switchWarning('navigation', running, nm('mapping'), 'room')).toContain('SLAM is running');
+    expect(switchWarning('mapping', nm('navigation', 'room'))).toContain('Navigation on "room" is running');
+    expect(switchWarning('navigation', nm('mapping'), 'room')).toContain('SLAM is running');
   });
 
   it('does not ask when nothing else runs', () => {
-    expect(switchWarning('mapping', running, nm('mapping'))).toBeNull();
-    expect(switchWarning('navigation', running, nm('off'), 'room')).toBeNull();
-    expect(switchWarning('mapping', null, null)).toBeNull();
+    expect(switchWarning('mapping', nm('mapping'))).toBeNull();
+    expect(switchWarning('navigation', nm('off'), 'room')).toBeNull();
+    expect(switchWarning('mapping', null)).toBeNull();
   });
 });
