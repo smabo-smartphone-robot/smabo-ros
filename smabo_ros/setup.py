@@ -31,6 +31,7 @@ setup(
             "nav_manager = smabo_ros.nav_manager:main",
             "mode_manager = smabo_ros.mode_manager:main",
             "vio_odom_node = smabo_ros.vio_odom_node:main",
+            "ui_server = smabo_ros.ui_server:main",
         ],
     },
 )

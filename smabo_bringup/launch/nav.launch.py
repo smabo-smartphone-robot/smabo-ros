@@ -1,11 +1,11 @@
 """The navigation stack: Nav2 servers + nav_manager.
 
-Started and stopped by mode_manager (smabo-web's Navigation tab), which also
+Started and stopped by mode_manager (smabo-ros's control screen's Navigation tab), which also
 switches robot_state_publisher to the mobile-base URDF first. Can be run by
 hand on top of bringup.launch.py too.
 
 nav_manager runs either SLAM (mapping; Cartographer by default) or
-map_server+AMCL (navigation) and switches between them on request from smabo-web.
+map_server+AMCL (navigation) and switches between them on request from smabo-ros's control screen.
 With odom:=vio the phone's visual-inertial odometry replaces the wheels and
 there is no nav_manager (see below).
 

@@ -6,16 +6,18 @@ Composes, in one place:
                                                         computed here: odom_source)
   - hub_bridge (smabo_ros_bridge)                     → smabo-app's hub on the phone <-> ROS 2
                                                         (the robot's topics in, /cmd_vel etc. out)
-  - rosbridge_suite                                   → WS<->ROS2 for smabo-web's Nav / Motion Plan
+  - rosbridge_suite                                   → WS<->ROS2 for smabo-ros's own control screen
+  - ui_server (smabo_ros)                       → smabo-ros's own control screen (Navigation / Motion
+                                                        Plan) on http://<this PC>:<ui_port>/
   - mode_manager (smabo_ros)                    → starts / stops one of these on request
-                                                        from smabo-web (Navigation / Motion Plan
-                                                        tabs), switching the URDF to its robot:
+                                                        from smabo-ros's control screen, switching the
+                                                        URDF to its robot:
       nav   nav.launch.py: Nav2 servers + nav_manager → /odom,/scan -> /cmd_vel; nav_manager
                                                         switches SLAM (build a map) / AMCL (saved
-                                                        map) at runtime from smabo-web's Nav tab
+                                                        map) at runtime from the screen's Navigation tab
       plan  plan.launch.py: MoveIt2 move_group +
             servo_trajectory_bridge                   → arm planning -> /servo/command
-  - robot_model_server (smabo_ros)              → URDF / SRDF / meshes for smabo-web (/smabo/get_file)
+  - robot_model_server (smabo_ros)              → URDF / SRDF / meshes for the screen (/smabo/get_file)
   - webrtc_camera (smabo_ros)                   → the phone's camera -> /camera/image_raw
                                                         (image processing itself runs in smabo-app;
                                                         /camera/image_raw and /speech/audio are there
@@ -23,7 +25,7 @@ Composes, in one place:
 
 Arguments:
   mode         (none)  start this mode right away: none | nav | plan. Either way
-               smabo-web can start / stop / switch them later.
+               smabo-ros's control screen can start / stop / switch them later.
   sim          (false) plan mode: simulate the arm: servo_trajectory_bridge publishes
                /joint_states from commands (no ESP32 needed for MoveIt).
   slam         (false) nav mode: start in mapping mode (SLAM, Cartographer) even when a map
@@ -49,9 +51,11 @@ Arguments:
   use_camera   (true)  start webrtc_camera (/camera/image_raw).
   use_rosbridge(true)  start rosbridge_suite.
   rosbridge_port (9090).
-  use_mdns     (true)  publish this PC as <mdns_name>.local for smabo-web's
-               Navigation / Motion Plan tabs (with rosbridge). Docker Desktop
-               cannot: run tools/announce_mdns.sh on the Mac.
+  use_ui       (true)  serve smabo-ros's own control screen (ui_server, with rosbridge).
+  ui_port      (9091)  its port: open http://<this PC's address>:<ui_port>/ in a browser.
+  use_mdns     (true)  publish this PC as <mdns_name>.local (optional: the screen is
+               also reached by this PC's address). Docker Desktop cannot: run
+               tools/announce_mdns.sh on the Mac.
   mdns_name    (smabo-ros).
   arm / hand / breadboard (true|false), mount (none|tt_motor|dg01d_e|neck)
                robot configuration published until a mode starts (each mode
@@ -92,6 +96,8 @@ def generate_launch_description():
         DeclareLaunchArgument("hub_url", default_value=""),
         DeclareLaunchArgument("use_rosbridge", default_value="true"),
         DeclareLaunchArgument("rosbridge_port", default_value="9090"),
+        DeclareLaunchArgument("use_ui", default_value="true"),
+        DeclareLaunchArgument("ui_port", default_value="9091"),
         DeclareLaunchArgument("use_mdns", default_value="true"),
         DeclareLaunchArgument("mdns_name", default_value="smabo-ros"),
         DeclareLaunchArgument("map", default_value=""),
@@ -137,7 +143,18 @@ def generate_launch_description():
             condition=IfCondition(use_rosbridge),
         ),
 
-        # --- <mdns_name>.local -> this PC, so smabo-web finds rosbridge by name ---
+        # --- smabo-ros's own control screen (Navigation / Motion Plan), next to rosbridge ---
+        Node(
+            package="smabo_ros",
+            executable="ui_server",
+            name="ui_server",
+            output="screen",
+            parameters=[{"port": ParameterValue(LaunchConfiguration("ui_port"), value_type=int)}],
+            condition=IfCondition(PythonExpression(
+                ["'", use_rosbridge, "' == 'true' and '", LaunchConfiguration("use_ui"), "' == 'true'"])),
+        ),
+
+        # --- <mdns_name>.local -> this PC (optional) ---
         Node(
             package="smabo_ros_bridge",
             executable="mdns",
@@ -151,7 +168,7 @@ def generate_launch_description():
         ),
 
         # --- mode manager: starts / stops nav (nav.launch.py) or plan (plan.launch.py)
-        #     on request from smabo-web, switching the URDF to that mode's robot ---
+        #     on request from smabo-ros's control screen, switching the URDF to that mode's robot ---
         Node(
             package="smabo_ros",
             executable="mode_manager",
@@ -167,7 +184,7 @@ def generate_launch_description():
             }],
         ),
 
-        # --- robot model server (URDF / SRDF / meshes over rosbridge for smabo-web) ---
+        # --- robot model server (URDF / SRDF / meshes over rosbridge for the screen) ---
         Node(
             package="smabo_ros",
             executable="robot_model_server",

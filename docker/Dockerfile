@@ -1,11 +1,20 @@
-# smabo-ros ROS 2 environment: the bridge to smabo-app's hub, rosbridge (for
-# smabo-web's Nav / Motion Plan), Nav2, MoveIt2 and the smabo workspace.
+# smabo-ros ROS 2 environment: the bridge to smabo-app's hub, rosbridge and
+# smabo-ros's own control screen (Navigation / Motion Plan, built from web/), Nav2,
+# MoveIt2 and the smabo workspace.
 # Nothing from the earlier Python server is needed any more (it is archived).
 #
 # ros:humble (ros-base) is published for amd64 and arm64, so on an Apple Silicon
 # Mac / Raspberry Pi the stack runs natively. (osrf/ros:humble-desktop is amd64
 # only: under emulation Nav2 + rosbridge could not keep up and the whole graph
 # stalled for seconds at a time.) Nothing here needs the desktop GUI tools.
+# --- smabo-ros's control screen (web/): built here, served by ui_server from /opt/smabo_ui ---
+FROM node:22-slim AS ui
+WORKDIR /web
+COPY web/package.json ./
+RUN npm install --no-audit --no-fund
+COPY web/ ./
+RUN npm test && npm run build
+
 FROM ros:humble
 
 SHELL ["/bin/bash", "-c"]
@@ -70,6 +79,9 @@ RUN source /opt/ros/humble/setup.bash \
     && rosdep update \
     && rosdep install --from-paths src --ignore-src -r -y || true \
     && colcon build --symlink-install
+
+# The screen, outside the source tree (docker-compose mounts the repo over src/)
+COPY --from=ui /web/dist /opt/smabo_ui
 
 # Fast DDS: UDPv4 only, no shared-memory transport (see docker/fastdds_udp.xml).
 # The path is inside the repo, so the compose mount keeps it current.

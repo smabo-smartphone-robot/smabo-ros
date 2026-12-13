@@ -1,6 +1,6 @@
 """Robot model server: serve the URDF / SRDF / meshes to rosbridge clients.
 
-smabo-web renders the robot itself (three.js) and talks to the ROS graph only
+smabo-ros's control screen (web/) renders the robot itself (three.js) and talks to the ROS graph only
 through rosbridge (WebSocket), which cannot serve files. This node exposes one
 service, ``smabo_interfaces/srv/GetFile`` on ``/smabo/get_file``:
 

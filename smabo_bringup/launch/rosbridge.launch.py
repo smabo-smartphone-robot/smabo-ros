@@ -1,6 +1,6 @@
-"""rosbridge_suite — smabo-web's way into ROS 2.
+"""rosbridge_suite — smabo-ros's control screen's way into ROS 2.
 
-smabo-web's Navigation and Motion Plan tabs connect here over WebSocket
+smabo-ros's control screen (Navigation and Motion Plan, served by ui_server) connects here over WebSocket
 (default :9090). rosapi is included for tools that list topics/services over
 rosbridge.
 """

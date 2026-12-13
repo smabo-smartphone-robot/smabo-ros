@@ -32,6 +32,7 @@ ESP32 とブラウザ（smabo-web）はスマホにつなぎます。
 | `smabo_moveit_config` | ament_cmake | MoveIt2 設定（SRDF は xacro。`arm` グループ＝`arm_joint_1..3`（位置のみの IK）、`gripper`＝`arm_joint_4`、`head`＝`head_pan`（`mount:=neck` 時）） |
 | `smabo_navigation` | ament_cmake | Nav2 設定（costmap は `/scan`、AMCL/SLAM、プレースホルダ地図）。`nav_manager`（SLAM↔AMCL 切替・地図保存）は `smabo_ros` |
 | `smabo_bringup` | ament_cmake | 一括起動 launch（hub_bridge＋rosbridge＋odom＋RSP＋camera＋mode_manager。Nav2・MoveIt は mode_manager が起動）と Docker 連携 |
+| `web/`（colcon の対象外） | Vite＋React | smabo-ros の操作画面（Navigation・Motion Plan）。Docker のイメージを作るときにビルドし、`smabo_ros` の `ui_server` が `:9091` で配る |
 
 > 現状は **ビルド可能な雛形（scaffold）**です。sim/単体で起動確認できる状態までを対象とし、
 > 実機での地図作成・Nav2/MoveIt のゲイン調整は次のステップです。
@@ -51,13 +52,13 @@ flowchart TB
     nav["Nav2<br/>/odom + /scan → /cmd_vel"]
     plan["MoveIt2 → servo_trajectory_bridge<br/>→ /servo/command"]
     rb["rosbridge_suite :9090"]
+    ui["ui_server :9091<br/>smabo-ros の操作画面"]
     hb --> odom
     mm -->|nav| nav
     mm -->|plan| plan
   end
   hub <-->|"WebSocket（ext、prefix /ext）"| hb
   hub -.->|"カメラ映像（WebRTC）"| cam
-  webnav["🖥️ smabo-web<br/>Navigation / Motion Plan"] <-->|WebSocket| rb
   classDef here fill:#fde7c8,stroke:#d9822b,stroke-width:3px,color:#222
   class ros here
 ```
@@ -65,8 +66,10 @@ flowchart TB
 - ロボットのトピック（`/scan`・`/wheel_vel`・`/joint_states`・`/imu/data` など）は、smabo-app から
   `hub_bridge` を通って ROS 2 に入ります。ROS 2 が出す `/cmd_vel`・`/servo/command` などは、
   `hub_bridge` が smabo-app へ送り、smabo-app が ESP32 などへ届けます。
-- smabo-web の Navigation / Motion Plan タブは、地図・コストマップ・TF・アクションなど ROS 2 の
-  ものを扱うので、PC の rosbridge に直接つなぎます（カチャカと同じ形）。
+- ナビゲーションと動作計画の操作は、smabo-ros が自分で配る画面（`http://<PC>:9091/`、`web/`）で行います。
+  地図・コストマップ・TF・アクションなど ROS 2 のものを扱うので、画面は同じ PC の rosbridge に直接つなぎます。
+  smabo-web は smabo 本体（smabo-app・smabo-esp32）の画面で、ROS のことは知りません。smabo-web の
+  接続確認にある外部端末の一覧では、`hub_bridge` がつながっているかを確かめられます。
 - 画像処理（顔・色・ArUco・QR と追従）と音声認識はスマホ（smabo-app）が行います。
   自分で ROS 2 のノードを書いて画像や音声を扱うための経路として、次の 2 つを残しています。
   - カメラ: `webrtc_camera_node` が `/camera/image_raw`（`sensor_msgs/Image`）を出します。
@@ -85,7 +88,7 @@ smabo-ros は、いつも smabo-app を通してロボットにつなぎます�
 
 `hub_bridge` は、smabo-app から受けたトピックを、そのままの名前（`/scan`・`/imu/data` など）で ROS 2 に
 publish します。ESP32 とスマホが付けた時刻は、ROS の時刻に直してから出します（`smabo_ros_bridge/clock_sync.py`）。
-smabo-web の Navigation / Motion Plan タブも、rosbridge にそのままの名前で送ります。
+smabo-ros の操作画面も、rosbridge にそのままの名前で送ります。
 
 | トピック | 送るもの | 処理 |
 |---|---|---|
@@ -94,8 +97,8 @@ smabo-web の Navigation / Motion Plan タブも、rosbridge にそのままの�
 | `/scan` | ESP32 | Nav2 costmap・SLAM の入力（LD06 はマイコン直結）。時刻を ROS の時刻に直す |
 | `/joint_states` | ESP32 | RSP / MoveIt の現在状態。時刻を ROS の時刻に直す |
 | `/imu/data` | smabo-app | スマホの IMU（100 Hz）。時刻を ROS の時刻に直す |
-| `/initialpose` | smabo-web（rosbridge） | AMCL の初期姿勢 |
-| `/servo/command` | smabo-web（rosbridge）、MoveIt | サーボ直接指令（trajectory_msgs/JointTrajectory） |
+| `/initialpose` | smabo-ros の操作画面（rosbridge） | AMCL の初期姿勢 |
+| `/servo/command` | smabo-ros の操作画面（rosbridge）、MoveIt | サーボ直接指令（trajectory_msgs/JointTrajectory） |
 | `/observed/web/cmd_vel` など | smabo-web・smabo-app | smabo-web と smabo-app が送った指令の写し（見るだけ。ロボットは従わない） |
 
 トピックの表は `smabo_ros_bridge.protocol_gen`（smabo-protocol の `gen.py` が生成）にまとめています。
@@ -134,9 +137,9 @@ docker compose build
 docker compose up           # 既定で bringup.launch.py（ベースのみ）を起動
 ```
 
-`docker compose up` で起動するのはベース（rosbridge・hub_bridge・robot_state_publisher・odom・
+`docker compose up` で起動するのはベース（rosbridge・hub_bridge・ui_server・robot_state_publisher・odom・
 robot_model_server・camera・mode_manager）だけです。ナビゲーション（Nav2）と動作計画
-（MoveIt2）は、smabo-web の Navigation / Motion Plan タブの「Start …」ボタンで起動します
+（MoveIt2）は、smabo-ros の操作画面の Navigation / Motion Plan タブの「Start …」ボタンで起動します
 （下記「モード（ナビゲーション / 動作計画）」）。
 
 別の構成で起動する場合:
@@ -152,15 +155,14 @@ docker compose run --rm smabo-ros ros2 launch smabo_bringup bringup.launch.py mo
 docker compose run --rm smabo-ros ros2 launch smabo_bringup bringup.launch.py mode:=nav slam:=true
 ```
 
-SLAM ↔ ナビの切り替えは再起動不要で、smabo-web の Navigation タブから行えます（下記「地図作成からナビゲーションまで」）。
+SLAM ↔ ナビの切り替えは再起動不要で、smabo-ros の操作画面の Navigation タブから行えます（下記「地図作成からナビゲーションまで」）。
 `mode_manager` などノードを追加・更新した後は `docker compose build` でイメージを作り直してください。
 
-ホストネットワークで rosbridge の `:9090` を公開するので、smabo-web の Navigation / Motion Plan
-タブから `ws://<このホスト>:9090` に接続できます。
+ホストネットワークで、rosbridge（`:9090`）と smabo-ros の操作画面（`:9091`）を公開します。
+画面は、ブラウザで `http://<この PC のアドレス>:9091/` を開きます（この PC では `http://localhost:9091/`）。画面は自分を配った PC の rosbridge（`:9090`）につなぐので、アドレスの入力は要りません。
 
-あわせて、この PC を mDNS で `smabo-ros.local` として出します（`mdns` ノード、引数 `use_mdns`・`mdns_name`）。
-smabo-web は、アドレスが空欄なら `smabo-ros.local:9090` につなぎます。
-Docker Desktop（Mac / Windows）ではコンテナのマルチキャストが LAN に届かないため、Mac では PC 側で次を動かします。
+この PC を mDNS で `smabo-ros.local` としても出します（`mdns` ノード、引数 `use_mdns`・`mdns_name`。なくても使えます）。
+Docker Desktop（Mac / Windows）ではコンテナのマルチキャストが LAN に届かないため、名前を使いたいときは Mac で次を動かします。
 
 ```bash
 tools/announce_mdns.sh
@@ -170,7 +172,7 @@ tools/announce_mdns.sh
 
 | 引数 | 既定 | 説明 |
 |---|---|---|
-| `mode` | `none` | 起動直後に始めるモード（`none` / `nav` / `plan`）。起動後は smabo-web から開始・停止・切り替え可 |
+| `mode` | `none` | 起動直後に始めるモード（`none` / `nav` / `plan`）。起動後は smabo-ros の操作画面から開始・停止・切り替え可 |
 | `sim` | `false` | 動作計画モードでアームを疑似化（`servo_trajectory_bridge` が `/joint_states` を配信） |
 | `slam` | `false` | ナビゲーションモード開始時の状態。`true` で SLAM（Cartographer で地図作成）、`false` で map_server＋AMCL（`map` の地図でナビ。`map` が空なら地図作成で開始）。起動後は Navigation タブで切り替え可 |
 | `map` | （空） | 起動時にナビで使う地図（yaml のパス、または保存済み地図の名前）。空ならナビゲーションモードは SLAM（地図作成）で始まります |
@@ -179,6 +181,8 @@ tools/announce_mdns.sh
 | `hub_url` | （空） | smabo-app のサーバー（`ws://<スマホ>:9090/`）。空なら `hub_bridge` を起動しません |
 | `use_camera` / `use_rosbridge` | `true` | `webrtc_camera_node`・rosbridge の起動可否 |
 | `rosbridge_port` | `9090` | rosbridge のポート |
+| `use_ui` | `true` | smabo-ros の操作画面（`ui_server`）を配る（rosbridge を起動するときだけ） |
+| `ui_port` | `9091` | 画面のポート（`http://<PC のアドレス>:<ui_port>/`） |
 | `use_mdns` | `true` | この PC を `<mdns_name>.local` として mDNS で出す。Docker Desktop では `tools/announce_mdns.sh` を使う |
 | `mdns_name` | `smabo-ros` | mDNS で出す名前 |
 | `arm` / `hand` / `breadboard` | `true` / `false` / `false` | モードが動いていない間のロボットの構成（URDF の xacro 引数）。各モードは開始時に自分の構成へ切り替えます |
@@ -215,7 +219,7 @@ ROS 2 Humble がインストール済みなら、付属スクリプトで odom �
 ./build.sh        # ワークスペース作成＋リンク＋colcon build（全パッケージ）
 source ~/smabo_ws/install/setup.bash
 
-ros2 launch smabo_bringup bringup.launch.py hub_url:=ws://192.168.1.20:9090/   # ベース（nav / plan は smabo-web から起動）
+ros2 launch smabo_bringup bringup.launch.py hub_url:=ws://192.168.1.20:9090/   # ベース（nav / plan は smabo-ros の操作画面から起動）
 ros2 launch smabo_ros odom.launch.py             # odom 単体（従来）
 ros2 launch smabo_ros camera.launch.py           # カメラ（/camera/image_raw）だけ
 ```
@@ -252,7 +256,7 @@ smabo-app で計算しない設定にすると、smabo-web の走行画面には
 
 ナビゲーションと動作計画は使うロボットの構成が違うため、`mode_manager` がどちらか一方だけを
 子プロセス（`ros2 launch`）として起動します。開始時には robot_state_publisher の
-`robot_description` を実行中に差し替え（`/robot_description` が更新され、smabo-web の 3D 表示も
+`robot_description` を実行中に差し替え（`/robot_description` が更新され、smabo-ros の操作画面の 3D 表示も
 作り直されます）、その後スタックを起動します。別のモードを開始すると、動いている方を止めてから切り替えます。
 
 | モード | launch | 起動するもの | ロボットの構成（xacro 引数） |
@@ -262,10 +266,10 @@ smabo-app で計算しない設定にすると、smabo-web の走行画面には
 
 | トピック | 型 | 内容 |
 |---|---|---|
-| `/mode/command`（smabo-web が rosbridge に送る） | `std_msgs/String`（JSON） | `{"op": "start", "mode": "nav"}` / `{"op": "start", "mode": "plan"}` / `{"op": "stop"}` |
+| `/mode/command`（smabo-ros の操作画面が rosbridge に送る） | `std_msgs/String`（JSON） | `{"op": "start", "mode": "nav"}` / `{"op": "start", "mode": "plan"}` / `{"op": "stop"}` |
 | `/mode/state` | `std_msgs/String`（JSON, transient local, 1 秒ごと） | `{mode, status, message, model}`（`status`: `stopped` / `starting` / `running` / `stopping` / `error`） |
 
-smabo-web の Navigation / Motion Plan タブには、いま動いているモード（Navigation / Motion Plan / なし）と
+smabo-ros の操作画面の Navigation / Motion Plan タブには、いま動いているモード（Navigation / Motion Plan / なし）と
 「Start …」「Stop」ボタンが表示されます。
 
 ## 地図作成からナビゲーションまで
@@ -285,9 +289,9 @@ SLAM は Cartographer を使います。slam_toolbox（Humble）は、ロボッ�
 Cartographer はスキャンごと（向きが 1° 変わるごと）に照合するので、その場回転も LiDAR で追従します。
 slam_toolbox に戻すときは `nav.launch.py` の `slam_backend:=slam_toolbox` です。
 
-smabo-web の Navigation タブ「Map」から次の順に操作します。
+smabo-ros の操作画面の Navigation タブから次の順に操作します。
 
-1. **Start SLAM** → Drive タブなどでロボットを走らせて地図を作る（3D ビューに `/map` が育つ）
+1. **Start SLAM** → smabo-web の走行タブなどでロボットを走らせて地図を作る（3D ビューに `/map` が育つ）
 2. 名前を付けて **Save** → `maps_dir/<名前>.yaml` と `.pgm`（`nav2_map_server map_saver_cli`）
 3. 保存済み地図を選んで **Use** → map_server＋AMCL に切り替え。直前まで SLAM で作っていた地図なら、
    SLAM 上のロボット位置を `/initialpose` として AMCL に引き継ぐので、そのままゴールを指定できます
@@ -297,15 +301,16 @@ smabo-web の Navigation タブ「Map」から次の順に操作します。
 
 | トピック | 型 | 内容 |
 |---|---|---|
-| `/nav/command`（smabo-web が rosbridge に送る） | `std_msgs/String`（JSON） | `{"op": "mapping"}` / `{"op": "save", "name": "room_1"}` / `{"op": "navigate", "name": "room_1"}` / `{"op": "stop"}` |
+| `/nav/command`（smabo-ros の操作画面が rosbridge に送る） | `std_msgs/String`（JSON） | `{"op": "mapping"}` / `{"op": "save", "name": "room_1"}` / `{"op": "navigate", "name": "room_1"}` / `{"op": "stop"}` |
 | `/nav/state` | `std_msgs/String`（JSON, transient local, 1 秒ごと） | `{mode, map, maps: [{name, saved, resolution}], busy, message, maps_dir}` |
 
 地図名は英数字と `_ . -`（64 文字まで）。Docker では `docker-compose.yml` がホストの `~/smabo-maps` を
 `/opt/smabo_maps`（`SMABO_MAPS_DIR`）にマウントするので、コンテナを作り直しても地図は残ります。
 
-## smabo-web からの操作（3D ビューア）
+## smabo-ros の操作画面（3D ビューア）
 
-smabo-web に **Navigation**・**Motion Plan** タブを追加しました（roslibjs＋three.js）。
+smabo-ros の操作画面（`web/`、React＋roslibjs＋three.js）には **Navigation**・**Motion Plan** タブがあります。
+Docker のイメージを作るときにビルドされ（`docker/Dockerfile` の最初の段）、`ui_server` が `/opt/smabo_ui` から配ります。
 
 - **Navigation**: Nav2 の RViz 表示に相当。真上からの 2D 表示（3D に切り替え可）に、地図・global / local
   コストマップ・`/plan`・`/local_plan`・footprint・AMCL のパーティクル・`/scan`・ロボット URDF を重ねて描画し、
@@ -318,9 +323,8 @@ smabo-web に **Navigation**・**Motion Plan** タブを追加しました（ros
   指定し、`/plan_kinematic_path` で計画、`/execute_trajectory` で実行します。rosbridge が
   アクションに対応していない場合は、計画した軌道を `/servo/command` へ直接送れます。
 
-ヘッダの接続先はスマホ（smabo-app）なので、Navigation / Motion Plan タブは「外部端末のアドレス」の rosbridge に
-接続します。空のときは `smabo-ros.local:9090` です（つながらなければ `<PC のアドレス>:9090` を入れます）。
-「Start …」を押すと、そこに接続します。
+画面は、自分を配った PC の rosbridge（`<PC>:9090`）に開いたときに接続します。画面を手元で直すときは
+`cd web && npm install && npm run dev` で開発サーバーを動かし、`?rosbridge=<PC>:9090` で接続先を指定します。
 
 > **TF**: Navigation の表示は `/tf`・`/tf_static` を rosbridge で直接購読して配置するため、
 > `tf2_web_republisher` は不要です。
@@ -343,8 +347,8 @@ ros2 action list    # /smabo_arm_controller/follow_joint_trajectory, /smabo_grip
 ros2 service list | grep -E 'get_file|compute_ik|plan_kinematic_path'
 ros2 topic echo /servo/command            # Motion Plan の Execute で出力
 
-# 4) web
-cd ../smabo-web && npm install && npm run dev   # Navigation / Motion Plan タブ
+# 4) 画面
+open http://localhost:9091/                     # smabo-ros の操作画面（Navigation / Motion Plan）
 ```
 
 ## 設計メモ
@@ -363,7 +367,7 @@ cd ../smabo-web && npm install && npm run dev   # Navigation / Motion Plan タ�
   （`docker/fastdds_udp.xml` を `FASTRTPS_DEFAULT_PROFILES_FILE` で全ノードに適用）。SHM のままだと、
   モードの開始・停止を繰り返したあとに、ノードが `publish()` の中で止まったままになることがありました
   （Fast DDS 2.6 の送信スレッドが他プロセスの SHM ポートを待ち続け、rclpy は GIL を持ったまま待つため
-  ノード全体が停止）。mode_manager で起きると `/mode/state` が止まり、smabo-web に
+  ノード全体が停止）。mode_manager で起きると `/mode/state` が止まり、smabo-ros の操作画面に
   「no mode manager on this smabo-ros」と表示されます。
 
 ## バージョンと互換性

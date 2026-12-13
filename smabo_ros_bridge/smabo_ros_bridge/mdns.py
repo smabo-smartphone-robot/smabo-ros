@@ -1,4 +1,4 @@
-"""Publish this PC as smabo-ros.local (mDNS), so smabo-web can reach rosbridge
+"""Publish this PC as smabo-ros.local (mDNS), so a browser can reach this PC (rosbridge, the screen)
 without typing the PC's address. The pure parts are here; mdns_node runs them.
 
 On Linux with network_mode: host the container shares the PC's network, so the

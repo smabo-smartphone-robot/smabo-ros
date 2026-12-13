@@ -1,6 +1,6 @@
 """The motion-planning stack: MoveIt2 move_group + servo_trajectory_bridge.
 
-Started and stopped by mode_manager (smabo-web's Motion Plan tab), which also
+Started and stopped by mode_manager (smabo-ros's control screen's Motion Plan tab), which also
 switches robot_state_publisher to the arm URDF first. Can be run by hand on top
 of bringup.launch.py too.
 

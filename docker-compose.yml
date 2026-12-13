@@ -3,8 +3,8 @@
 #   docker compose build
 #   docker compose up
 #
-# rosbridge is exposed on :9090 (host networking) for smabo-web's Navigation /
-# Motion Plan tabs. To join the phone's hub, pass its address:
+# rosbridge (:9090) and smabo-ros's control screen (http://<this PC>:9091/, Navigation /
+# Motion Plan) are exposed with host networking. To join the phone's hub, pass its address:
 #   docker compose run --rm smabo-ros ros2 launch smabo_bringup bringup.launch.py hub_url:=ws://<phone>:9090/
 # This repo is mounted for live editing; the entrypoint rebuilds the workspace
 # if needed.
@@ -23,7 +23,7 @@ services:
       # path through Docker's NAT that drops after ~30 s. Harmless elsewhere
       # (other interfaces stay as fallbacks). Empty = no preference.
       - SMABO_ICE_PREFER=${SMABO_ICE_PREFER-192.168.64.0/24}
-      # maps saved from smabo-web's Nav tab (nav_manager) — kept on the host
+      # maps saved from smabo-ros's control screen (nav_manager) — kept on the host
       - SMABO_MAPS_DIR=/opt/smabo_maps
       # Fast DDS: UDPv4 only, no shared memory (a node could hang in publish();
       # see docker/fastdds_udp.xml)

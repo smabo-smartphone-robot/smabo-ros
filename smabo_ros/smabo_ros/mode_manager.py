@@ -14,7 +14,7 @@ running), before the stack starts and reads it:
   nav   the DG01D-E mobile base with the LD19 and the breadboard, no arm
   plan  the arm
 
-smabo-web drives it over rosbridge (the Navigation and Motion Plan tabs):
+smabo-ros's control screen drives it over rosbridge (its Navigation and Motion Plan tabs):
 
   /web/mode/command → /mode/command  std_msgs/String, JSON:
       {"op": "start", "mode": "nav" | "plan"}   (stops the other one first)
@@ -212,7 +212,7 @@ class ModeManager(Node):
 
     def _start(self, mode: str, map_: str | None = None) -> None:
         launch_args = self._launch_args[mode]
-        if map_ is not None:     # nav: the map chosen in smabo-web ("" = a new map by SLAM)
+        if map_ is not None:     # nav: the map chosen on the screen ("" = a new map by SLAM)
             if map_ and not os.path.exists(yaml_path(self._maps_dir, map_)):
                 self._set(message=f"no such map: {map_}")
                 return
