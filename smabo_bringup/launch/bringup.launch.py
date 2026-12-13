@@ -1,53 +1,38 @@
-"""Bring up the smabo ROS 2 graph.
+"""Bring up smabo-ros's core (the core container): what runs for every robot.
+
+Navigation (nav.launch.py: Nav2 + SLAM / AMCL) and motion planning (plan.launch.py:
+MoveIt2) run in their own containers next to this one, each on the robot model it
+uses (smabo_ros robot_config: base, mobile, arm, or a file), started and stopped on
+its own from smabo-ros's control screen (robot_manager here, stack_runner there);
+see docker-compose.yml. The URDF is the running stacks' models merged; at start
+it is SMABO_ROBOT's, and the stacks that model has start with it.
 
 Composes, in one place:
-  - robot_state_publisher (smabo_description)         → static TF + URDF
-  - odom_node (smabo_ros)                       → /odom in ROS time + tf (smabo-app's, or
+  - robot_state_publisher (smabo_description)         → the (merged) model's URDF + static TF
+  - odom_node (smabo_ros)                             → /odom in ROS time + tf (smabo-app's, or
                                                         computed here: odom_source)
   - hub_bridge (smabo_ros_bridge)                     → smabo-app's hub on the phone <-> ROS 2
                                                         (the robot's topics in, /cmd_vel etc. out)
   - rosbridge_suite                                   → WS<->ROS2 for smabo-ros's own control screen
-  - ui_server (smabo_ros)                       → smabo-ros's own control screen (Navigation / Motion
+  - ui_server (smabo_ros)                             → smabo-ros's own control screen (Navigation / Motion
                                                         Plan) on http://<this PC>:<ui_port>/
-  - mode_manager (smabo_ros)                    → starts / stops one of these on request
-                                                        from smabo-ros's control screen, switching the
-                                                        URDF to its robot:
-      nav   nav.launch.py: Nav2 servers + nav_manager → /odom,/scan -> /cmd_vel; nav_manager
-                                                        switches SLAM (build a map) / AMCL (saved
-                                                        map) at runtime from the screen's Navigation tab
-      plan  plan.launch.py: MoveIt2 move_group +
-            servo_trajectory_bridge                   → arm planning -> /servo/command
-  - robot_model_server (smabo_ros)              → URDF / SRDF / meshes for the screen (/smabo/get_file)
-  - webrtc_camera (smabo_ros)                   → the phone's camera -> /camera/image_raw
+  - robot_manager (smabo_ros)                         → starts / stops nav and plan, merges their models' URDF
+                                                        (/robot/command, /robot/state)
+  - robot_model_server (smabo_ros)                    → URDF / SRDF / meshes for the screen (/smabo/get_file)
+  - webrtc_camera (smabo_ros)                         → the phone's camera -> /camera/image_raw
                                                         (image processing itself runs in smabo-app;
                                                         /camera/image_raw and /speech/audio are there
                                                         for your own nodes)
 
 Arguments:
-  mode         (none)  start this mode right away: none | nav | plan. Either way
-               smabo-ros's control screen can start / stop / switch them later.
-  sim          (false) plan mode: simulate the arm: servo_trajectory_bridge publishes
-               /joint_states from commands (no ESP32 needed for MoveIt).
-  slam         (false) nav mode: start in mapping mode (SLAM, Cartographer) even when a map
-               is given. Either way, the Nav tab switches between building a map,
-               saving it and navigating on a saved one without restarting.
-  map          map to start AMCL on: a yaml path or the name of a saved map. Empty
-               (default): nav mode starts by building a map (SLAM), since AMCL has
-               nothing to localize against. For smabo-sim maps/sim_room.yaml is its
-               world exported as a map.
-  odom         (wheel) nav mode's odometry: wheel (encoders, odom_node) | vio (the
-               phone's camera + IMU through OpenVINS, for TT motors without encoders
-               or LiDAR; smabo_navigation vio.launch.py). With vio, nav runs on the
-               TT-motor robot, navigating from where it started (no map, no SLAM).
+  robot        the robot configuration (default: $SMABO_ROBOT, else base).
   odom_source  (app) where the wheel odometry comes from: app (smabo-app's /odom,
                re-stamped in ROS time) | ros (integrated here from /wheel_vel; for
                when smabo-app's "Compute odometry" is off or its /odom is not sent
                outside: turn on "Wheel speeds (/wheel_vel)" there).
-  maps_dir     where maps are saved / listed (default: $SMABO_MAPS_DIR, else
-               ~/smabo-maps; docker-compose mounts the host's ~/smabo-maps).
-  hub_url      ws://<phone>:9090/ of smabo-app's hub. Empty (default): no bridge,
-               so no robot topics (smabo-ros always reaches the robot through
-               smabo-app).
+  hub_url      ws://<phone>:9090/ of smabo-app's hub (default: $SMABO_HUB_URL).
+               Empty: no bridge, so no robot topics (smabo-ros always reaches the
+               robot through smabo-app).
   use_camera   (true)  start webrtc_camera (/camera/image_raw).
   use_rosbridge(true)  start rosbridge_suite.
   rosbridge_port (9090).
@@ -57,65 +42,61 @@ Arguments:
                also reached by this PC's address). Docker Desktop cannot: run
                tools/announce_mdns.sh on the Mac.
   mdns_name    (smabo-ros).
-  arm / hand / breadboard (true|false), mount (none|tt_motor|dg01d_e|neck)
-               robot configuration published until a mode starts (each mode
-               then publishes its own robot; see mode_manager.MODELS).
 """
+
 
 import os
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
+from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, LogInfo, OpaqueFunction
 from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
-from launch.substitutions import LaunchConfiguration, PythonExpression
+from launch.substitutions import EnvironmentVariable, LaunchConfiguration, PythonExpression
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 
+from smabo_ros import robot_config
+
+
+def _robot_model(context):
+    """robot_state_publisher with the robot configuration's URDF."""
+    cfg = robot_config.load(LaunchConfiguration("robot").perform(context) or None)
+    on = [s for s, used in robot_config.stacks(cfg).items() if used]
+    description = get_package_share_directory("smabo_description")
+    return [
+        LogInfo(msg=f"robot {cfg['name']}: stacks {', '.join(on) or 'none'}"),
+        IncludeLaunchDescription(
+            PythonLaunchDescriptionSource(os.path.join(description, "launch", "description.launch.py")),
+            launch_arguments=robot_config.xacro_args(cfg).items(),
+        ),
+    ]
+
 
 def generate_launch_description():
-    sim = LaunchConfiguration("sim")
-    slam = LaunchConfiguration("slam")
     use_camera = LaunchConfiguration("use_camera")
     hub_url = LaunchConfiguration("hub_url")
     use_rosbridge = LaunchConfiguration("use_rosbridge")
     rosbridge_port = LaunchConfiguration("rosbridge_port")
-    model_args = {k: LaunchConfiguration(k) for k in ("arm", "hand", "breadboard", "mount")}
 
     nodes_pkg = get_package_share_directory("smabo_ros")
-    description = get_package_share_directory("smabo_description")
     bringup = get_package_share_directory("smabo_bringup")
     ros_bridge = get_package_share_directory("smabo_ros_bridge")
 
     return LaunchDescription([
-        DeclareLaunchArgument("sim", default_value="false"),
-        DeclareLaunchArgument("slam", default_value="false"),
-        DeclareLaunchArgument("mode", default_value="none"),
+        DeclareLaunchArgument("robot", default_value=EnvironmentVariable("SMABO_ROBOT", default_value="")),
         DeclareLaunchArgument("use_camera", default_value="true"),
-        DeclareLaunchArgument("hub_url", default_value=""),
+        DeclareLaunchArgument("hub_url", default_value=EnvironmentVariable("SMABO_HUB_URL", default_value="")),
         DeclareLaunchArgument("use_rosbridge", default_value="true"),
         DeclareLaunchArgument("rosbridge_port", default_value="9090"),
         DeclareLaunchArgument("use_ui", default_value="true"),
         DeclareLaunchArgument("ui_port", default_value="9091"),
         DeclareLaunchArgument("use_mdns", default_value="true"),
         DeclareLaunchArgument("mdns_name", default_value="smabo-ros"),
-        DeclareLaunchArgument("map", default_value=""),
-        DeclareLaunchArgument("maps_dir", default_value=""),
-        DeclareLaunchArgument("odom", default_value="wheel"),
         DeclareLaunchArgument("odom_source", default_value="app"),
-        DeclareLaunchArgument("arm", default_value="true"),
-        DeclareLaunchArgument("hand", default_value="false"),
-        DeclareLaunchArgument("breadboard", default_value="false"),
-        DeclareLaunchArgument("mount", default_value="none"),
 
-        # --- robot model / TF ---
-        IncludeLaunchDescription(
-            PythonLaunchDescriptionSource(
-                os.path.join(description, "launch", "description.launch.py")
-            ),
-            launch_arguments=model_args.items(),
-        ),
+        # --- robot model / TF: the robot configuration's URDF ---
+        OpaqueFunction(function=_robot_model),
 
         # --- odometry: /odom in ROS time + tf (smabo-app's, or from /wheel_vel here) ---
         IncludeLaunchDescription(
@@ -167,21 +148,13 @@ def generate_launch_description():
                 ["'", use_rosbridge, "' == 'true' and '", LaunchConfiguration("use_mdns"), "' == 'true'"])),
         ),
 
-        # --- mode manager: starts / stops nav (nav.launch.py) or plan (plan.launch.py)
-        #     on request from smabo-ros's control screen, switching the URDF to that mode's robot ---
+        # --- the robot model in use, switched from the screen (/robot/command, /robot/state) ---
         Node(
             package="smabo_ros",
-            executable="mode_manager",
-            name="mode_manager",
+            executable="robot_manager",
+            name="robot_manager",
             output="screen",
-            parameters=[{
-                "initial_mode": LaunchConfiguration("mode"),
-                "slam": ParameterValue(slam, value_type=bool),
-                "map": LaunchConfiguration("map"),
-                "maps_dir": LaunchConfiguration("maps_dir"),
-                "sim": ParameterValue(sim, value_type=bool),
-                "odom": LaunchConfiguration("odom"),
-            }],
+            parameters=[{"robot": LaunchConfiguration("robot")}],
         ),
 
         # --- robot model server (URDF / SRDF / meshes over rosbridge for the screen) ---

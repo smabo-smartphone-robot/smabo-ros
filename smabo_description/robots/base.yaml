@@ -1,0 +1,5 @@
+# smabo's body alone: no mobile base, no arm. Only the core container runs.
+mount: none
+breadboard: false
+hand: false
+arm: null

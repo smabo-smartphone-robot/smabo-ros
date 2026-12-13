@@ -21,8 +21,8 @@ function keep(on: boolean): void {
 }
 
 // The topics are advertised as soon as a connection is up. rosbridge makes a ROS
-// publisher on advertise, and a message sent before the subscribers (mode_manager,
-// nav_manager) have discovered it is lost: a Start sent the moment a fresh
+// publisher on advertise, and a message sent before the subscribers (nav_manager,
+// servo_trajectory_bridge) have discovered it is lost: a Start sent the moment a fresh
 // connection is ready never arrived. Advertised at connect, the publisher is
 // matched by the time a command goes out.
 /** how long after connecting a command is sure to arrive (see above) */

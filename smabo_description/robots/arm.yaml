@@ -1,0 +1,6 @@
+# The arm on smabo's body, without a mobile base. The plan container runs (MoveIt2).
+mount: none
+breadboard: false
+hand: false
+arm:
+  model: smabo_arm

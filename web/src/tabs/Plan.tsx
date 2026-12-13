@@ -21,8 +21,8 @@ import {
   type UrdfModel, type SrdfModel,
 } from '../ros/robotModel';
 import type { ConnStatus } from '../ws/types';
-import { useModeState, useRobotDescription } from '../ros/useRosState';
-import { ModeBar } from '../components/ModeBar';
+import { useRobotState, useRobotDescription } from '../ros/useRosState';
+import { StackBar } from '../components/StackBar';
 import { useThemeColors, type ThemeColors } from '../theme';
 import { usePersistentState, isNumberRecord, isNumberRecordOf } from '../hooks/usePersistentState';
 import { tr } from '../i18n';
@@ -192,9 +192,9 @@ export function Plan() {
   const groupJoints = groupInfo?.joints ?? [];
   const ikGroup = srdf?.groups.find(g => g.tip);          // the chain group (arm) carries the IK tip
 
-  const modeState = useModeState(rosStatus);
+  const robot = useRobotState(rosStatus);
   const urdfText = useRobotDescription(rosStatus);
-  const planRunning = modeState?.mode === 'plan' && modeState.status === 'running';
+  const planRunning = !!robot?.stacks.plan.running;
 
   // ── the 3D scene lives while connected ──
   useEffect(() => {
@@ -229,7 +229,7 @@ export function Plan() {
     };
   }, [rosStatus]);
 
-  // ── the robot: rebuilt whenever the URDF changes (mode_manager swaps it per mode);
+  // ── the robot: rebuilt whenever the URDF changes (the robot configuration's);
   //    the SRDF (planning groups) only exists while move_group runs ──
   useEffect(() => {
     const s = s3d.current;
@@ -448,7 +448,7 @@ export function Plan() {
           <span className={`dot ${rosStatus}`} title={rosStatus} />
           <span className="ros-ui-host">{host}</span>
         </div>
-        <ModeBar want="plan" rosStatus={rosStatus} state={modeState} host={host} />
+        <StackBar stack="plan" rosStatus={rosStatus} state={robot} host={host} />
         {loadState && <div className="nav-status">{loadState}</div>}
 
         <div className="card-title">{tr('Planning group')}</div>

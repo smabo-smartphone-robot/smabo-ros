@@ -1,7 +1,7 @@
 """Run a ``ros2 launch`` / ``ros2 run`` as its own process group and stop it.
 
-Shared by mode_manager and nav_manager, which each run one heavy stack as a
-child process and swap it on request.
+Used by nav_manager, which runs SLAM or map_server + AMCL as a child process
+and swaps it on request, and by stack_runner, which runs nav / plan.
 """
 
 from __future__ import annotations
@@ -12,9 +12,9 @@ import subprocess
 import time
 
 
-def start_group(args: list[str]) -> subprocess.Popen:
+def start_group(args: list[str], env: dict[str, str] | None = None) -> subprocess.Popen:
     """Start ``args`` in a new session, so stop_group can signal all its children."""
-    return subprocess.Popen(args, start_new_session=True)
+    return subprocess.Popen(args, start_new_session=True, env=env)
 
 
 def stop_group(p: subprocess.Popen | None, sigint_wait: float = 10.0, settle: float = 1.0) -> None:

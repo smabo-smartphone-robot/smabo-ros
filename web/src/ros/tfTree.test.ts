@@ -2,8 +2,8 @@ import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
 import { TfTree, type TransformStamped } from './tfTree';
 import { mapPixels, scanPoints, costColor, yawOf } from './navScene';
-import { parseModeState } from './useRosState';
-import { modeSummary, switchAwayWarning } from '../components/ModeBar';
+import { parseRobotState, type RobotState } from './useRosState';
+import { stackSummary } from '../components/StackBar';
 
 const tf = (parent: string, child: string, x: number, y: number, yaw = 0): TransformStamped => ({
   header: { frame_id: parent },
@@ -83,31 +83,35 @@ describe('costmap colours and helpers', () => {
   });
 });
 
-describe('mode state', () => {
-  it('parses mode_manager JSON and rejects junk', () => {
-    expect(parseModeState('{"mode":"nav","status":"running","message":"ok","model":{"arm":"false"}}'))
-      .toEqual({ mode: 'nav', status: 'running', message: 'ok', model: { arm: 'false' }, maps: [] });
-    expect(parseModeState('{"mode":"none","status":"stopped","maps":[{"name":"room_1","saved":"x"},{"bad":1}]}')?.maps)
-      .toEqual([{ name: 'room_1', saved: 'x' }]);
-    expect(parseModeState('nope')).toBeNull();
-    expect(parseModeState('{"status":"running"}')).toBeNull();
+describe('robot state', () => {
+  const json = (o: object) => JSON.stringify(o);
+  const S = (robot: string, enabled: boolean, running: boolean, available = true) => ({ robot, enabled, available, running });
+  const st = (nav: ReturnType<typeof S>, plan: ReturnType<typeof S>, over: Partial<RobotState> = {}): RobotState => ({
+    robot: 'mobile', model: {}, robots: [], stacks: { nav, plan }, busy: false, message: '', error: '', ...over,
   });
-  it('summarises the state for the mode bar', () => {
-    const s = (mode: 'none' | 'nav' | 'plan', status: 'running' | 'starting' | 'error') =>
-      ({ mode, status, message: 'boom', model: {}, maps: [] });
-    expect(modeSummary('disconnected', null).tone).toBe('off');
-    expect(modeSummary('connected', null).tone).toBe('err');
-    expect(modeSummary('connected', s('nav', 'running'))).toEqual({ text: 'Navigation: running', tone: 'ok' });
-    expect(modeSummary('connected', s('plan', 'starting'))).toEqual({ text: 'Motion Plan: starting…', tone: 'busy' });
-    expect(modeSummary('connected', s('nav', 'error')).text).toBe('error: boom');
+  it('parses robot_manager JSON and rejects junk', () => {
+    const parsed = parseRobotState(json({ robot: 'mobile + arm', model: { mount: 'dg01d_e' },
+      robots: [{ name: 'arm', source: 'arm', stacks: { nav: false, plan: true } }, { bad: 1 }],
+      busy: false, message: 'start plan',
+      stacks: { nav: { robot: 'mobile', enabled: true, available: true, running: true }, plan: { robot: 'arm', enabled: true } }, error: '' }));
+    expect(parsed).toEqual({ robot: 'mobile + arm', model: { mount: 'dg01d_e' },
+      robots: [{ name: 'arm', source: 'arm', stacks: { nav: false, plan: true } }],
+      busy: false, message: 'start plan', error: '',
+      stacks: { nav: S('mobile', true, true), plan: S('arm', true, false, false) } });
+    expect(parseRobotState(json({ robot: 'arm', stacks: {} }))?.stacks.plan).toEqual(S('', false, false, false));
+    expect(parseRobotState('nope')).toBeNull();
+    expect(parseRobotState(json({ stacks: {} }))).toBeNull();
   });
-  it('asks before Start Motion Plan stops a running Navigation', () => {
-    const s = (mode: 'none' | 'nav' | 'plan', status: 'running' | 'starting') =>
-      ({ mode, status, message: '', model: {}, maps: [] });
-    expect(switchAwayWarning('plan', s('nav', 'running'))).toMatch(/^Navigation is running\. Stop it and start Motion Plan\?.*not saved/);
-    expect(switchAwayWarning('plan', s('plan', 'running'))).toBeNull();
-    expect(switchAwayWarning('plan', s('none', 'running'))).toBeNull();
-    expect(switchAwayWarning('plan', s('nav', 'starting'))).toBeNull();
-    expect(switchAwayWarning('plan', null)).toBeNull();
+  it('summarises a stack for the status bar', () => {
+    expect(stackSummary('disconnected', null, 'nav').tone).toBe('off');
+    expect(stackSummary('connected', null, 'nav').tone).toBe('err');
+    const both = st(S('mobile', true, true), S('arm', true, false));
+    expect(stackSummary('connected', both, 'nav')).toEqual({ text: 'Navigation: running', tone: 'ok' });
+    expect(stackSummary('connected', both, 'plan')).toEqual({ text: 'Motion Plan: starting…', tone: 'busy' });
+    expect(stackSummary('connected', st(S('mobile', true, true), S('arm', false, false)), 'plan'))
+      .toEqual({ text: 'Motion Plan: stopped', tone: 'off' });
+    expect(stackSummary('connected', st(S('mobile', true, true), S('arm', false, false, false)), 'plan'))
+      .toEqual({ text: 'the plan container is not running (docker compose up core plan)', tone: 'err' });
+    expect(stackSummary('connected', st(S('mobile', true, true), S('arm', true, false), { busy: true }), 'plan').tone).toBe('busy');
   });
 });
