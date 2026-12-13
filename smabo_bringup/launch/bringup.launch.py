@@ -6,7 +6,6 @@ Composes, in one place:
                                                         computed here: odom_source)
   - hub_bridge (smabo_ros_bridge)                     → smabo-app's hub on the phone <-> ROS 2
                                                         (the robot's topics in, /cmd_vel etc. out)
-  - prefix relays (smabo_ros)                   → /web,/esp32,/app -> canonical
   - rosbridge_suite                                   → WS<->ROS2 for smabo-web's Nav / Motion Plan
   - mode_manager (smabo_ros)                    → starts / stops one of these on request
                                                         from smabo-web (Navigation / Motion Plan
@@ -129,13 +128,6 @@ def generate_launch_description():
             condition=IfCondition(PythonExpression(["'", hub_url, "' != ''"])),
         ),
 
-        # --- prefix relays: /web,/esp32,/app -> canonical ---
-        IncludeLaunchDescription(
-            PythonLaunchDescriptionSource(
-                os.path.join(nodes_pkg, "launch", "relays.launch.py")
-            ),
-        ),
-
         # --- rosbridge: WS <-> ROS2 ---
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource(
@@ -173,15 +165,6 @@ def generate_launch_description():
                 "sim": ParameterValue(sim, value_type=bool),
                 "odom": LaunchConfiguration("odom"),
             }],
-        ),
-
-        # --- protocol check (/server/info for clients, /hello from them) ---
-        Node(
-            package="smabo_ros",
-            executable="protocol_node",
-            name="protocol_node",
-            output="screen",
-            condition=IfCondition(use_rosbridge),
         ),
 
         # --- robot model server (URDF / SRDF / meshes over rosbridge for smabo-web) ---

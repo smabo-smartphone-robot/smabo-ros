@@ -1,7 +1,7 @@
-"""restamp_relay's clock mapping (needs rclpy importable): python3 -m pytest smabo_ros/test"""
+"""Devices' stamps onto the host's clock (no ROS needed): python3 -m pytest smabo_ros_bridge/test"""
 import pytest
 
-from smabo_ros.restamp_relay import ClockSync
+from smabo_ros_bridge.clock_sync import ClockSync, restamp
 
 
 def test_phone_stamps_land_on_host_time_whatever_the_phone_clock():
@@ -27,3 +27,16 @@ def test_each_device_keeps_its_own_offset():
     # a later message from each maps with its own offset
     assert esp32.to_host(13.0, 1001.010) == pytest.approx(1001.004)
     assert phone.to_host(1001.3, 1001.020) == pytest.approx(1001.006)
+
+
+def test_restamp_moves_the_header_stamp_and_keeps_the_rest():
+    sync = ClockSync()
+    msg = {"header": {"stamp": {"sec": 12, "nanosec": 0}, "frame_id": "laser"}, "ranges": [1.0]}
+    out = restamp(msg, sync, 1000.004)
+    assert out["header"] == {"stamp": {"sec": 1000, "nanosec": 4_000_000}, "frame_id": "laser"}
+    assert out["ranges"] == [1.0] and msg["header"]["stamp"]["sec"] == 12   # the original is untouched
+    # a scan syncs on the end of its revolution and keeps its start as the stamp
+    scan = {"header": {"stamp": {"sec": 13, "nanosec": 0}}, "scan_time": 0.1}
+    t = restamp(scan, sync, 1001.104)["header"]["stamp"]
+    assert t["sec"] + t["nanosec"] * 1e-9 == pytest.approx(1001.004)
+    assert restamp({"data": "x"}, sync, 1.0) == {"data": "x"}              # no header: as it is
