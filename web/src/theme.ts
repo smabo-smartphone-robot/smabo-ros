@@ -79,7 +79,7 @@ export function cssToken(name: string): string {
 
 export interface ThemeColors {
   bg: string; bg2: string; bg3: string; border: string;
-  text: string; dim: string; accent: string; cyan: string; orange: string; green: string;
+  text: string; dim: string; accent: string; orange: string; green: string;
   canvas: string;            // background of drawing surfaces (trail map)
   padFill: string;           // inside of joystick / gaze pad
   knobEdge: string;          // outline of the joystick knob / gaze dot
@@ -94,7 +94,7 @@ export function useThemeColors(): ThemeColors {
   // flipped for 'auto'), so the tokens read here are the new ones.
   return useMemo(() => ({
     bg: cssToken('--bg'), bg2: cssToken('--bg2'), bg3: cssToken('--bg3'), border: cssToken('--border'),
-    text: cssToken('--text'), dim: cssToken('--dim'), accent: cssToken('--accent'), cyan: cssToken('--cyan'),
+    text: cssToken('--text'), dim: cssToken('--dim'), accent: cssToken('--accent'),
     orange: cssToken('--orange'), green: cssToken('--green'),
     canvas: cssToken('--canvas'), padFill: cssToken('--pad-fill'), knobEdge: cssToken('--knob-edge'),
     grid: cssToken('--grid'), gridCenter: cssToken('--grid-center'),

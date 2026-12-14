@@ -14,11 +14,6 @@ the ESP32 and browsers (smabo-web) connect to the phone.
 `smabo_ros_bridge` in this repository works like Kachaka's PC-side ROS 2 bridge: it
 **connects to smabo-app's server as a client** and turns smabo's messages into ROS 2 topics.
 
-> It used to be called smabo-brain-ros. The `smabo_brain_ros` package is now `smabo_ros`, and the Docker
-> image is now `smabo-ros:humble` (run `docker compose build` again when moving from the old image).
-> The Python server that used to run on a PC (the WebSocket relay) is no longer used. The last versions
-> of that setup are tagged `v0.2.x` in each repository.
-
 ## Packages
 
 | Package | Build type | Contents |
@@ -401,10 +396,9 @@ open http://localhost:9091/                     # smabo-ros's control screen (Na
   published with `modes.lidar` (`lidar_ld06.py`). See smabo-esp32's README for details.
 - DDS in the container (Fast DDS) uses **UDP only**, not the shared memory (SHM) transport
   (`docker/fastdds_udp.xml` is applied to all nodes with `FASTRTPS_DEFAULT_PROFILES_FILE`). With SHM,
-  after starting and stopping modes repeatedly, nodes could hang inside `publish()`
+  after starting and stopping Nav2 and MoveIt repeatedly, nodes could hang inside `publish()`
   (Fast DDS 2.6's send thread kept waiting for another process's SHM port, and rclpy waited holding the GIL,
-  so the whole node stopped). When this happened in the former mode_manager, its mode state stopped and smabo-ros's control screen showed
-  "no mode manager on this smabo-ros". The containers talk to each other over UDP on the same host network.
+  so the whole node stopped). The containers talk to each other over UDP on the same host network.
 
 ## Versions and compatibility
 
