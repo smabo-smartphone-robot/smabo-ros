@@ -143,7 +143,6 @@ tabs ("Start Nav2", "Start MoveIt"); either or both can run (see "Robot models a
 | `SMABO_ROBOT` | `base` | The model at start; the stacks it has start right away |
 | `SMABO_NAV_ROBOT` | `mobile` | The model navigation uses (can also be changed on the screen) |
 | `SMABO_PLAN_ROBOT` | `arm` | The model motion planning uses (can also be changed on the screen) |
-| `SMABO_ROBOTS_DIR` | (empty) | A folder with model files you wrote (the path in the container; put it inside the repository). They join the screen's choices |
 
 ```bash
 # navigation only (no plan container)
@@ -268,8 +267,8 @@ Parameters: `source` (`app` / `ros`), `publish_tf`, `input_topic` (default `serv
 ## Robot models and containers
 
 A robot model is `smabo_description/robots/<name>.yaml` (`base`, `mobile`, `arm`), or the path of a file you write
-(with Docker, put it inside the repository, which is mounted; set that folder as `SMABO_ROBOTS_DIR` to add its
-files to the screen's choices).
+(with Docker, put it inside the repository, which is mounted). A robot package uploaded from the control screen
+(see "Using your own robot's package" below) is a model too and joins the screen's choices.
 
 ```yaml
 # smabo_description/robots/mobile.yaml
@@ -299,8 +298,40 @@ stacks, and both then run on that one model. Changing a running stack's model re
 
 | Topic | Type | Contents |
 |---|---|---|
-| `/robot/command` | `std_msgs/String` (JSON) | `{"op": "start", "stack": "nav"}`, `{"op": "stop", "stack": "nav"}` (start / stop this stack only), `{"op": "assign", "stack": "plan", "robot": "arm"}` (the model a stack uses) |
-| `/robot/state` | `std_msgs/String` (JSON, transient local, every second) | `{robot, model, robots, stacks: {nav: {robot, enabled, available, running}, plan: {…}}, busy, message, error}`. `robot` / `model`: the URDF's (merged) model; `stacks.*.robot`: the model the stack uses; `enabled`: started; `available`: the container's `stack_runner` is up; `running`: `bt_navigator` (nav) / `move_group` (plan) is up |
+| `/robot/command` | `std_msgs/String` (JSON) | `{"op": "start", "stack": "nav"}`, `{"op": "stop", "stack": "nav"}` (start / stop this stack only), `{"op": "assign", "stack": "plan", "robot": "arm"}` (the model a stack uses), `{"op": "reload", "stack": "plan"}` (read its model's files again; restarts it if running) |
+| `/robot/state` | `std_msgs/String` (JSON, transient local, every second) | `{robot, model, robots, stacks: {nav: {robot, enabled, available, running, warnings, rev}, plan: {…}}, busy, message, error}`. `robot` / `model`: the URDF's (merged) model; `stacks.*.robot`: the model the stack uses; `enabled`: started; `available`: the container's `stack_runner` is up; `running`: `bt_navigator` (nav) / `move_group` (plan) is up; `warnings`: shown on the screen; `rev`: how many reloads |
+
+### Using your own robot's package
+
+You can run motion planning or navigation on a robot other than smabo (an arm or a base you made). smabo-ros
+starts as before and no file needs to be put anywhere by hand: upload a zip with every file the stack needs to
+start, from the control screen.
+
+1. On the Motion Plan or Navigation tab, press "Add a robot model" next to the model the stack uses.
+2. Enter a name (left empty: the zip's name), choose the zip and press "Upload and check".
+3. The result shows whether every file is there and whether they fit together. With anything missing or not
+   fitting, nothing is saved. Otherwise it is saved and joins the stack's model choices ("Use" switches to it).
+
+Files are found by name and content, wherever they are in the zip. Two files of the same kind are an error.
+
+| Stack | Files it needs | What is checked |
+|---|---|---|
+| Motion Plan | the whole robot's URDF (`.urdf`; without one, a `.xacro` no other includes, expanded without args), the SRDF (`.srdf`), `kinematics.yaml`, `joint_limits.yaml`, `moveit_controllers.yaml`, and optionally `ompl_planning.yaml` (smabo's without one) | the SRDF groups' joints and links are in the URDF, `kinematics.yaml`'s groups are in the SRDF, the controllers are `FollowJointTrajectory` with movable URDF joints |
+| Navigation | the whole robot's URDF, Nav2's parameters (`nav2_params.yaml`), SLAM's settings (Cartographer's `.lua` or slam_toolbox's `.yaml`; Cartographer with both) | the URDF has `base_link` (smabo's odometry publishes `odom → base_link`). Warnings: no `laser` (the ESP32's lidar sends `/scan` in `laser`), Nav2 / SLAM frames not in the URDF, … |
+
+- For both, the meshes the URDF uses (`.stl`, `.dae`, `.obj`) must be in the zip; `package://<package>/<path>` is
+  looked up in it. A MoveIt Setup Assistant package zipped with the URDF's package works as it is.
+- Only URDF, xacro, SRDF, YAML, Lua, XML, mesh and image files are taken (up to 64 MB at a time).
+- It is kept in `~/smabo-robot` on the PC smabo-ros runs on (`<name>/`: the files, `<name>.yaml`: the model), made
+  when missing. With Docker, `docker-compose.yml` mounts this folder (like the maps' `~/smabo-maps`).
+- For motion planning, `servo_trajectory_bridge` serves a `FollowJointTrajectory` action per controller and sends
+  it on `/servo/command`. To move the real robot, put its joints in the ESP32's settings, `servos.joints`, under the
+  same names. When a name is missing or an angle range differs from the URDF, the Motion Plan tab shows a warning
+  (planning still runs).
+- Uploading again under the same name replaces it; if the stack runs, it starts again with the new files.
+- A package's URDF is the whole robot, so it cannot be merged with other models. With both stacks running, the
+  navigation model's URDF is used and the other stack shows a warning.
+- The screen has no login, so anyone on the same LAN can upload.
 
 ## From mapping to navigation
 

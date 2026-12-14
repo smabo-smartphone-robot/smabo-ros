@@ -22,6 +22,8 @@ export interface StackState {
   available: boolean;
   /** it is ready (bt_navigator / move_group is running) */
   running: boolean;
+  /** things to check that do not stop it (plan: the arm's joints vs the ESP32's servos) */
+  warnings?: string[];
 }
 
 /** a robot model to choose from */
@@ -49,7 +51,8 @@ export interface SavedMap { name: string; saved?: string }
 
 const stack = (v: unknown): StackState => {
   const o = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>;
-  return { robot: String(o.robot ?? ''), enabled: o.enabled === true, available: o.available === true, running: o.running === true };
+  return { robot: String(o.robot ?? ''), enabled: o.enabled === true, available: o.available === true, running: o.running === true,
+           warnings: Array.isArray(o.warnings) ? o.warnings.map(String) : [] };
 };
 
 const robotModel = (v: unknown): RobotModel | null => {
@@ -104,6 +107,7 @@ export function useRobotDescription(rosStatus: ConnStatus): string | null {
 
 export type RobotCommand =
   | { op: 'start' | 'stop'; stack: Stack }          // start / stop this stack (not the other)
+  | { op: 'reload'; stack: Stack }                   // read its model's files again (restarts it)
   | { op: 'assign'; stack: Stack; robot: string };  // the model this stack uses
 
 export function sendRobotCommand(cmd: RobotCommand): void {

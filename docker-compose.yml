@@ -17,8 +17,7 @@
 # hub on the phone. This repo is mounted for live editing; the entrypoint rebuilds
 # the workspace if needed.
 #
-# Other settings (environment): SMABO_ROBOTS_DIR (more models to choose from: a folder
-# inside the repo, as the container sees it), SMABO_MAP (nav: a saved map to navigate
+# Other settings (environment): SMABO_MAP (nav: a saved map to navigate
 # on when it first starts),
 # SMABO_PLAN_SIM=true (plan: simulate the arm without the ESP32), ROS_DOMAIN_ID.
 
@@ -36,9 +35,13 @@ x-smabo: &smabo
     # Fast DDS: UDPv4 only, no shared memory (a node could hang in publish();
     # see docker/fastdds_udp.xml)
     FASTRTPS_DEFAULT_PROFILES_FILE: /opt/smabo_ws/src/smabo-ros/docker/fastdds_udp.xml
+    # robot packages uploaded from smabo-ros's control screen (Motion Plan /
+    # Navigation tabs) — kept on the host
+    SMABO_ROBOTS_DIR: /opt/smabo_robot
   volumes:
     - ./:/opt/smabo_ws/src/smabo-ros:rw
     - ${HOME}/smabo-maps:/opt/smabo_maps:rw
+    - ${HOME}/smabo-robot:/opt/smabo_robot:rw
   restart: "no"
   stdin_open: true
   tty: true
@@ -55,7 +58,6 @@ services:
       SMABO_HUB_URL: ${SMABO_HUB_URL:-}
       SMABO_NAV_ROBOT: ${SMABO_NAV_ROBOT:-mobile}
       SMABO_PLAN_ROBOT: ${SMABO_PLAN_ROBOT:-arm}
-      SMABO_ROBOTS_DIR: ${SMABO_ROBOTS_DIR:-}
       # WebRTC: try ICE paths on this network first. 192.168.64.0/24 is Docker
       # Desktop's (macOS) direct VM<->Mac link; without it ICE tends to pick a
       # path through Docker's NAT that drops after ~30 s. Harmless elsewhere

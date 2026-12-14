@@ -85,7 +85,8 @@ describe('costmap colours and helpers', () => {
 
 describe('robot state', () => {
   const json = (o: object) => JSON.stringify(o);
-  const S = (robot: string, enabled: boolean, running: boolean, available = true) => ({ robot, enabled, available, running });
+  const S = (robot: string, enabled: boolean, running: boolean, available = true, warnings: string[] = []) =>
+    ({ robot, enabled, available, running, warnings });
   const st = (nav: ReturnType<typeof S>, plan: ReturnType<typeof S>, over: Partial<RobotState> = {}): RobotState => ({
     robot: 'mobile', model: {}, robots: [], stacks: { nav, plan }, busy: false, message: '', error: '', ...over,
   });
@@ -93,11 +94,11 @@ describe('robot state', () => {
     const parsed = parseRobotState(json({ robot: 'mobile + arm', model: { mount: 'dg01d_e' },
       robots: [{ name: 'arm', source: 'arm', stacks: { nav: false, plan: true } }, { bad: 1 }],
       busy: false, message: 'start plan',
-      stacks: { nav: { robot: 'mobile', enabled: true, available: true, running: true }, plan: { robot: 'arm', enabled: true } }, error: '' }));
+      stacks: { nav: { robot: 'mobile', enabled: true, available: true, running: true }, plan: { robot: 'arm', enabled: true, warnings: ['not ESP32 servos (servos.joints): j1', 3] } }, error: '' }));
     expect(parsed).toEqual({ robot: 'mobile + arm', model: { mount: 'dg01d_e' },
       robots: [{ name: 'arm', source: 'arm', stacks: { nav: false, plan: true } }],
       busy: false, message: 'start plan', error: '',
-      stacks: { nav: S('mobile', true, true), plan: S('arm', true, false, false) } });
+      stacks: { nav: S('mobile', true, true), plan: S('arm', true, false, false, ['not ESP32 servos (servos.joints): j1', '3']) } });
     expect(parseRobotState(json({ robot: 'arm', stacks: {} }))?.stacks.plan).toEqual(S('', false, false, false));
     expect(parseRobotState('nope')).toBeNull();
     expect(parseRobotState(json({ stacks: {} }))).toBeNull();

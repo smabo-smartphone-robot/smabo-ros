@@ -6,6 +6,7 @@ import type { ConnStatus } from '../ws/types';
 import { sendRobotCommand, type RobotState, type Stack } from '../ros/useRosState';
 import { rosClient } from '../ros/ros';
 import { tr } from '../i18n';
+import { AddRobotModel } from './RobotUpload';
 
 export const STACK_NAME: Record<Stack, string> = { nav: 'Navigation', plan: 'Motion Plan' };
 
@@ -43,19 +44,24 @@ export function StackControls({ stack, rosStatus, state }: { stack: Stack; rosSt
   const sw = STACK_SOFTWARE[stack];
   return (
     <div className="model-picker">
-      <label>
-        {tr('{stack} uses', { stack: tr(STACK_NAME[stack]) })}{' '}
-        <select value={st.robot} disabled={state.busy}
-          onChange={e => sendRobotCommand({ op: 'assign', stack, robot: e.target.value })}>
-          {choices.map(r => <option key={r.source} value={r.source}>{r.name}</option>)}
-        </select>
-      </label>
+      <div className="model-choice">
+        <label htmlFor={`model-${stack}`}>{tr('{stack} uses', { stack: tr(STACK_NAME[stack]) })}</label>
+        <span className="model-choice-row">
+          <select id={`model-${stack}`} value={st.robot} disabled={state.busy}
+            onChange={e => sendRobotCommand({ op: 'assign', stack, robot: e.target.value })}>
+            {choices.map(r => <option key={r.source} value={r.source}>{r.name}</option>)}
+          </select>
+          {/* outside the label: clicks in its dialog must not reach the select */}
+          <AddRobotModel stack={stack} robot={state} />
+        </span>
+      </div>
       {st.enabled
         ? <button className="danger" disabled={state.busy}
             onClick={() => sendRobotCommand({ op: 'stop', stack })}>{tr('Stop {sw}', { sw })}</button>
         : <button className="primary" disabled={state.busy || !st.available}
             onClick={() => sendRobotCommand({ op: 'start', stack })}>{tr('Start {sw}', { sw })}</button>}
       {state.error && <span className="model-error">{state.error}</span>}
+      {st.enabled && (st.warnings ?? []).map(w => <span key={w} className="model-warning">⚠ {w}</span>)}
     </div>
   );
 }

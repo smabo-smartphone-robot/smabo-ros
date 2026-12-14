@@ -38,18 +38,23 @@ from .child_process import start_group, stop_group
 KEEP = "\0keep"   # robot_manager is switching the model: leave the stack as it is
 
 
+REV = "\0rev"   # wanted()'s model + this + rev: a reload (same model) restarts it too
+
+
 def wanted(state: dict, stack: str) -> str | None:
-    """The model ``stack`` should run with, from /robot/state; None: stop it; KEEP."""
+    """The model ``stack`` should run with, from /robot/state; None: stop it; KEEP.
+    A new ``rev`` (robot_manager's reload: the model's files changed) is part of it."""
     if state.get("busy"):
         return KEEP
     st = state.get("stacks", {}).get(stack, {})
     if not st.get("enabled") or not st.get("robot"):
         return None
-    return st["robot"]
+    return f"{st['robot']}{REV}{st['rev']}" if st.get("rev") else st["robot"]
 
 
 def launch_args(stack: str, source: str) -> list[str]:
-    return ["ros2", "launch", "smabo_bringup", f"{stack}.launch.py", f"robot:={source}"]
+    return ["ros2", "launch", "smabo_bringup", f"{stack}.launch.py",
+            f"robot:={source.split(REV)[0]}"]
 
 
 def launch_env(environ: dict[str, str], first: bool) -> dict[str, str]:
@@ -120,7 +125,7 @@ class StackRunner(Node):
                 stop_group(proc)
                 self._proc, self._running = None, None
             if want and self._proc is None and time.monotonic() >= self._retry_at:
-                self.get_logger().info(f"starting {self._stack} with {want}")
+                self.get_logger().info(f"starting {self._stack} with {want.split(REV)[0]}")
                 self._proc = start_group(launch_args(self._stack, want),
                                          launch_env(dict(os.environ), self._first))
                 self._running, self._first = want, False

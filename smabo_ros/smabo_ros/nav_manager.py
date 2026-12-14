@@ -52,10 +52,15 @@ from .child_process import start_group, stop_group
 from .nav_maps import check_name, list_maps, maps_dir, yaml_path
 
 
-def slam_command(backend: str, slam_params: str = "") -> list[str]:
-    """The child process that runs SLAM for ``mapping`` mode."""
+def slam_command(backend: str, slam_params: str = "", cartographer_config: str = "") -> list[str]:
+    """The child process that runs SLAM for ``mapping`` mode (``cartographer_config``:
+    another .lua than smabo's, e.g. an uploaded package's)."""
     if backend == "cartographer":
-        return ["ros2", "launch", "smabo_navigation", "cartographer.launch.py"]
+        args = ["ros2", "launch", "smabo_navigation", "cartographer.launch.py"]
+        if cartographer_config:
+            args += [f"configuration_directory:={os.path.dirname(cartographer_config)}",
+                     f"configuration_basename:={os.path.basename(cartographer_config)}"]
+        return args
     args = ["ros2", "run", "slam_toolbox", "async_slam_toolbox_node", "--ros-args",
             "-r", "__node:=slam_toolbox"]
     if slam_params:
@@ -72,6 +77,7 @@ class NavManager(Node):
         self.declare_parameter("nav2_params", "")
         self.declare_parameter("slam_backend", "cartographer")  # cartographer | slam_toolbox
         self.declare_parameter("slam_params", "")               # slam_toolbox only
+        self.declare_parameter("cartographer_config", "")       # cartographer: a .lua (empty: smabo's)
         val = lambda n: self.get_parameter(n).value  # noqa: E731
 
         self.maps_dir = maps_dir(val("maps_dir") or None)
@@ -79,6 +85,7 @@ class NavManager(Node):
         self.nav2_params = val("nav2_params")
         self.slam_backend = val("slam_backend")
         self.slam_params = val("slam_params")
+        self.cartographer_config = val("cartographer_config")
         if self.slam_backend not in ("cartographer", "slam_toolbox"):
             raise ValueError(f"slam_backend must be cartographer or slam_toolbox, not {self.slam_backend!r}")
 
@@ -161,7 +168,7 @@ class NavManager(Node):
 
     def _do_mapping(self, _cmd: dict) -> None:
         self._stop_child()
-        self._start_child(slam_command(self.slam_backend, self.slam_params))
+        self._start_child(slam_command(self.slam_backend, self.slam_params, self.cartographer_config))
         self._set(mode="mapping", map="", message="SLAM started: drive around to build the map")
 
     def _do_save(self, cmd: dict) -> None:

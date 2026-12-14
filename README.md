@@ -146,7 +146,6 @@ Nav2・MoveIt2 は、smabo-ros の操作画面の Navigation / Motion Plan タ�
 | `SMABO_ROBOT` | `base` | 起動したときのモデル。このモデルにある機能は、起動してすぐ動きます |
 | `SMABO_NAV_ROBOT` | `mobile` | ナビゲーションで使うモデル（画面からも変えられます） |
 | `SMABO_PLAN_ROBOT` | `arm` | 動作計画で使うモデル（画面からも変えられます） |
-| `SMABO_ROBOTS_DIR` | （空） | 自分で書いたモデルのファイルを置くフォルダ（コンテナから見たパス。リポジトリの中に置きます）。画面の選択肢に加わります |
 
 ```bash
 # ナビゲーションだけ使う（plan のコンテナを起動しない）
@@ -270,8 +269,8 @@ smabo-app で計算しない設定にすると、smabo-web の走行画面には
 ## ロボットのモデルとコンテナ
 
 ロボットのモデルは `smabo_description/robots/<名前>.yaml`（`base`・`mobile`・`arm`）です。自分で書いたファイルの
-パスを使うこともできます（Docker ではリポジトリがマウントされるので、その中に置きます。そのフォルダを `SMABO_ROBOTS_DIR`
-にすると、画面の選択肢に加わります）。
+パスを使うこともできます（Docker ではリポジトリがマウントされるので、その中に置きます）。操作画面からアップロードした
+ロボットのパッケージ（下記「自分のロボットのパッケージを使う」）もモデルになり、画面の選択肢に加わります。
 
 ```yaml
 # smabo_description/robots/mobile.yaml
@@ -300,8 +299,38 @@ robot_state_publisher の URDF は、動いている機能のモデルを合わ�
 
 | トピック | 型 | 内容 |
 |---|---|---|
-| `/robot/command` | `std_msgs/String`（JSON） | `{"op": "start", "stack": "nav"}`・`{"op": "stop", "stack": "nav"}`（その機能だけを開始・停止）・`{"op": "assign", "stack": "plan", "robot": "arm"}`（その機能で使うモデル） |
-| `/robot/state` | `std_msgs/String`（JSON, transient local, 1 秒ごと） | `{robot, model, robots, stacks: {nav: {robot, enabled, available, running}, plan: {…}}, busy, message, error}`。`robot`・`model` は URDF のモデル（合わせたもの）。`stacks.*.robot` はその機能で使うモデル、`enabled` は開始されているか、`available` はそのコンテナの `stack_runner` が動いているか、`running` は `bt_navigator`（nav）・`move_group`（plan）が動いているか |
+| `/robot/command` | `std_msgs/String`（JSON） | `{"op": "start", "stack": "nav"}`・`{"op": "stop", "stack": "nav"}`（その機能だけを開始・停止）・`{"op": "assign", "stack": "plan", "robot": "arm"}`（その機能で使うモデル）・`{"op": "reload", "stack": "plan"}`（モデルのファイルを読み直す。動いていれば起動し直す） |
+| `/robot/state` | `std_msgs/String`（JSON, transient local, 1 秒ごと） | `{robot, model, robots, stacks: {nav: {robot, enabled, available, running, warnings, rev}, plan: {…}}, busy, message, error}`。`robot`・`model` は URDF のモデル（合わせたもの）。`stacks.*.robot` はその機能で使うモデル、`enabled` は開始されているか、`available` はそのコンテナの `stack_runner` が動いているか、`running` は `bt_navigator`（nav）・`move_group`（plan）が動いているか、`warnings` は画面に出す警告、`rev` は reload の回数 |
+
+### 自分のロボットのパッケージを使う
+
+smabo 以外のロボット（自分で作ったアームや台車）で、動作計画やナビゲーションを動かせます。起動のしかたは変わらず、
+ファイルを手で置く必要もありません。その機能を起動するのに必要なファイルをすべて入れた zip を、操作画面からアップロードします。
+
+1. 動作計画タブかナビゲーションタブで、「〜で使うモデル」の横の「ロボットモデルの追加」を押します。
+2. 名前を入れ（省略すると zip の名前）、zip を選んで「アップロードして確認」を押します。
+3. 必要なファイルがそろっているか、中身が合っているかの結果が出ます。足りないもの・合わないものがあると保存しません。
+   そろっていれば保存し、その機能のモデルの選択肢に加わります（「使う」で切り替え）。
+
+zip の中のファイルは、置き場所によらず、名前と中身で探します。同じ種類のファイルが 2 つあるとエラーです。
+
+| 機能 | 必要なファイル | 確かめること |
+|---|---|---|
+| 動作計画 | ロボット全体の URDF（`.urdf`。なければ他から include されていない `.xacro`。引数なしで展開できるもの）、SRDF（`.srdf`）、`kinematics.yaml`、`joint_limits.yaml`、`moveit_controllers.yaml`、任意で `ompl_planning.yaml`（なければ smabo のもの） | SRDF のグループの joint・link が URDF にあるか、`kinematics.yaml` のグループが SRDF にあるか、コントローラーが `FollowJointTrajectory` で、関節が URDF の動く関節か |
+| ナビゲーション | ロボット全体の URDF、Nav2 のパラメーター（`nav2_params.yaml`）、SLAM の設定（Cartographer の `.lua` か slam_toolbox の `.yaml`。両方あれば Cartographer） | URDF に `base_link` があるか（smabo のオドメトリが `odom → base_link` を出すため）。`laser` がない（ESP32 の LiDAR は `/scan` を `laser` で送る）、Nav2・SLAM のフレームが URDF にない、などは警告 |
+
+- どちらも、URDF が使うメッシュ（`.stl`・`.dae`・`.obj`）が zip に入っているかを確かめます。`package://<パッケージ>/<パス>` は zip の中から探します。
+  MoveIt Setup Assistant が作ったパッケージと、URDF のパッケージを一緒に zip にすれば、そのまま使えます。
+- 取り込むのは URDF・xacro・SRDF・YAML・Lua・XML・メッシュと画像だけです（1 回 64 MB まで）。
+- 保存先は、smabo-ros を動かしている PC の `~/smabo-robot` です（`<名前>/` にファイル、`<名前>.yaml` にモデル）。なければ自動で作ります。
+  Docker では `docker-compose.yml` がこのフォルダをマウントします（地図の `~/smabo-maps` と同じ）。
+- 動作計画では、コントローラーごとに `servo_trajectory_bridge` が `FollowJointTrajectory` のアクションを受け、`/servo/command` に出します。
+  実機で動かすには、関節の名前を ESP32 の設定の `servos.joints` に同じ名前で入れます。名前がない・角度の範囲が URDF と違うときは、
+  動作計画タブに警告が出ます（計画は止めません）。
+- 同じ名前でアップロードし直すと置き換わります。その機能が動いていれば、新しいファイルで起動し直します。
+- パッケージの URDF はロボット全体なので、ほかのモデルと合わせられません。両方の機能が動いているときは、ナビゲーションのモデルの URDF が
+  使われ、もう片方に警告が出ます。
+- 画面に認証はないので、同じ LAN の誰でもアップロードできます。
 
 ## 地図作成からナビゲーションまで
 
