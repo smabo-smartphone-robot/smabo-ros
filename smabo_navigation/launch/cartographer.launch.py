@@ -1,7 +1,8 @@
 """Cartographer 2D SLAM: /scan + /odom -> /map, map -> odom.
 
 Run by smabo_ros/nav_manager in "mapping" mode (one child process, so it
-stops both nodes together). Configuration: config/cartographer_2d.lua.
+stops both nodes together). Configuration: config/cartographer_2d.lua, or another
+.lua (an uploaded robot package's) with configuration_directory / configuration_basename.
 
   ros2 launch smabo_navigation cartographer.launch.py [resolution:=0.05]
 """
@@ -20,14 +21,16 @@ def generate_launch_description():
     use_sim_time = {"use_sim_time": False}
     return LaunchDescription([
         DeclareLaunchArgument("resolution", default_value="0.05"),
+        DeclareLaunchArgument("configuration_directory", default_value=config_dir),
+        DeclareLaunchArgument("configuration_basename", default_value="cartographer_2d.lua"),
         Node(
             package="cartographer_ros",
             executable="cartographer_node",
             name="cartographer_node",
             output="screen",
             parameters=[use_sim_time],
-            arguments=["-configuration_directory", config_dir,
-                       "-configuration_basename", "cartographer_2d.lua"],
+            arguments=["-configuration_directory", LaunchConfiguration("configuration_directory"),
+                       "-configuration_basename", LaunchConfiguration("configuration_basename")],
         ),
         Node(
             package="cartographer_ros",

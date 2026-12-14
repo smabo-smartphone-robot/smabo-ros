@@ -7,10 +7,12 @@ service, ``smabo_interfaces/srv/GetFile`` on ``/smabo/get_file``:
     uri = "robot_description"           → URDF (from robot_state_publisher)
     uri = "robot_description_semantic"  → SRDF (from move_group)
     uri = "package://<pkg>/<path>"      → mesh file under <pkg>'s share directory
+    uri = "smabo-robot://<name>/<path>" → mesh file under ~/smabo-robot (a robot package
+                                          uploaded from the screen; robot_package writes these URIs)
 
 Both descriptions are latched (transient-local) topics, so the node subscribes
-with matching QoS and keeps the latest copy. package:// is restricted to mesh
-extensions inside the package share directory so no other file can be read.
+with matching QoS and keeps the latest copy. package:// and smabo-robot:// are
+restricted to mesh extensions inside their folder so no other file can be read.
 """
 
 import array
@@ -24,8 +26,28 @@ from std_msgs.msg import String
 from ament_index_python.packages import PackageNotFoundError, get_package_share_directory
 from smabo_interfaces.srv import GetFile
 
+from smabo_ros import robot_config
+
 _MESH_EXTS = (".stl", ".dae", ".obj")
 _MAX_BYTES = 20 * 1024 * 1024
+USER_SCHEME = "smabo-robot://"
+
+
+def read_user_file(uri: str, robots_dir: str) -> bytes:
+    """A mesh under ~/smabo-robot (robot_config.user_dir; smabo-robot://<package>/<path>)."""
+    rel = uri[len(USER_SCHEME):]
+    if not robots_dir:
+        raise FileNotFoundError("no folder for uploaded packages")
+    if not rel or not rel.lower().endswith(_MESH_EXTS):
+        raise ValueError(f"only mesh files can be served: {uri}")
+    root = os.path.realpath(os.path.expanduser(robots_dir))
+    path = os.path.realpath(os.path.join(root, rel))
+    if not path.startswith(root + os.sep):
+        raise ValueError(f"path escapes the uploaded packages folder: {uri}")
+    if os.path.getsize(path) > _MAX_BYTES:
+        raise ValueError(f"file too large: {uri}")
+    with open(path, "rb") as f:
+        return f.read()
 
 
 class RobotModelServer(Node):
@@ -50,6 +72,8 @@ class RobotModelServer(Node):
                 data = doc.encode("utf-8")
             elif uri.startswith("package://"):
                 data = self._read_package_file(uri)
+            elif uri.startswith(USER_SCHEME):
+                data = read_user_file(uri, robot_config.user_dir())
             else:
                 raise ValueError(f"unsupported uri: {uri}")
         except Exception as e:  # report every failure to the client instead of raising

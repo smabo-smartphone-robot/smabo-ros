@@ -262,6 +262,8 @@ export function Plan() {
         s.current.setJoints(currentRef.current);
         setUrdf(model);
         setSrdf(sem);
+        // another model's groups (an uploaded package): start on its first group
+        if (sem.groups.length) setGroup(g => sem.groups.some(x => x.name === g) ? g : sem.groups[0].name);
         setGroup(g => (sem.groups.some(x => x.name === g) ? g : sem.groups[0]?.name ?? ''));
         const zero = Object.fromEntries(model.joints.filter(j => j.type !== 'fixed').map(j => [j.name, 0]));
         setGoal(g => ({ ...zero, ...currentRef.current, ...g }));

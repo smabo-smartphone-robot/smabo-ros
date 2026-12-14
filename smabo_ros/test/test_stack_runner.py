@@ -35,3 +35,12 @@ def test_launch_args_and_env():
     assert launch_env(env, True) == env
     assert launch_env(env, False) == {"ROS_DOMAIN_ID": "77"}
     assert env["SMABO_MAP"] == "room_1"
+
+
+def test_a_reload_restarts_on_the_same_model():
+    s = state(plan=True, plan_robot="/home/me/smabo-robot/my_arm.yaml")
+    first = wanted(s, "plan")
+    s["stacks"]["plan"]["rev"] = 1
+    again = wanted(s, "plan")
+    assert first != again
+    assert launch_args("plan", again)[-1] == "robot:=/home/me/smabo-robot/my_arm.yaml"

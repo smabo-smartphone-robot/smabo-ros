@@ -589,6 +589,31 @@ details[open] > summary::before {
   color: var(--dim);
 }
 .model-picker select { font-size: .75rem; }
+.model-picker .model-choice { flex-basis: 100%; display: flex; flex-direction: column; align-items: stretch; gap: 4px; }
+.model-choice-row { display: flex; gap: 6px; align-items: center; }
+.model-choice-row select { flex: 1; min-width: 0; }
+.model-choice-row button { white-space: nowrap; }
 .model-error { flex-basis: 100%; color: var(--accent); }
+.model-warning { flex-basis: 100%; color: var(--orange); }
 
 /* "!" hint badge: the hint shows while hovered or focused */
+
+/* ===== robot packages (RobotUpload) ===== */
+.nav-controls > details { flex-shrink: 0; }   /* in the scrolling column: do not squash it */
+.pkg-upload { display: flex; flex-direction: column; gap: 8px; }
+.pkg-help { margin: 0; font-size: .82rem; line-height: 1.6; }
+.pkg-needs { margin: 0; padding-left: 1.4em; font-size: .82rem; line-height: 1.6; }
+.pkg-dialog { width: min(560px, 92vw); max-height: 86dvh; overflow: auto; padding: 16px; margin: auto;
+  background: var(--bg2); color: var(--text); border: 1px solid var(--border-strong); border-radius: 10px; box-shadow: var(--shadow-pop); }
+.pkg-dialog::backdrop { background: rgba(0, 0, 0, .55); }
+.pkg-dialog-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+.pkg-upload label.servo-row { justify-content: space-between; color: var(--dim); }
+.pkg-dim { font-size: .72rem; color: var(--dim); margin: 0; }
+.pkg-list, .pkg-checks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.pkg-list li { display: flex; align-items: center; gap: 8px; }
+.pkg-name { font-weight: 600; flex: 1; }
+.pkg-result { display: flex; flex-direction: column; gap: 6px; border-top: 1px solid var(--border); padding-top: 8px; }
+.pkg-checks li { display: grid; grid-template-columns: 1.2em auto 1fr; gap: 6px; align-items: baseline; font-size: .8rem; }
+.pkg-checks li.ok > span:first-child { color: var(--green); }
+.pkg-checks li.ng > span:first-child { color: var(--accent); }
+.pkg-checks li > span:last-child, .pkg-result > div { overflow-wrap: anywhere; }

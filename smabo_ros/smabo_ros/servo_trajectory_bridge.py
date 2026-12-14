@@ -1,7 +1,8 @@
 """MoveIt execution endpoint for the smabo servo arm.
 
 Exposes one ``control_msgs/FollowJointTrajectory`` action server per MoveIt
-controller in moveit_controllers.yaml (arm and gripper) and republishes each planned
+controller in moveit_controllers.yaml (``action_names``: smabo's arm and gripper, or
+an uploaded package's controllers) and republishes each planned
 trajectory on ``/servo/command`` as ``trajectory_msgs/JointTrajectory`` — which
 is exactly the shape smabo-esp32 expects over rosbridge (see design.md §4-5 and
 smabo-web ``Arm.tsx``).  The ESP32 does the time-based following itself, so this
@@ -46,6 +47,9 @@ class ServoTrajectoryBridge(Node):
             "smabo_arm_controller/follow_joint_trajectory",
             "smabo_gripper_controller/follow_joint_trajectory",
         ])
+        # the joints of the simulated /joint_states (empty: smabo's servos); plan.launch.py
+        # passes an uploaded package's movable joints
+        self.declare_parameter("joints", [""])
         self.declare_parameter("command_topic", "/servo/command")
         self.declare_parameter("simulate", False)
         self.declare_parameter("joint_states_rate", 20.0)
@@ -74,7 +78,8 @@ class ServoTrajectoryBridge(Node):
         ]
 
         # Simulated joint state (only published when simulate:=true).
-        self._positions = {j: 0.0 for j in _ALL_JOINTS}
+        joints = [j for j in self.get_parameter("joints").value if j] or _ALL_JOINTS
+        self._positions = {j: 0.0 for j in joints}
         if self._simulate:
             self._js_pub = self.create_publisher(JointState, "/joint_states", 10)
             rate = float(self.get_parameter("joint_states_rate").value) or 20.0

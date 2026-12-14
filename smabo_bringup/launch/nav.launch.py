@@ -6,6 +6,10 @@ container, stack_runner starts it with the model navigation uses when it is
 started from the screen (and restarts it when that model changes). The core container (bringup.launch.py) publishes the URDF, /odom
 and /scan.
 
+With a robot package uploaded from the screen (smabo_ros robot_package), Nav2 and
+SLAM run on the package's nav2_params.yaml and its Cartographer .lua (preferred) or
+slam_toolbox .yaml.
+
 nav_manager runs either SLAM (mapping; Cartographer by default) or
 map_server+AMCL (navigation) and switches between them on request from
 smabo-ros's control screen (its Navigation tab, /nav/command).
@@ -30,7 +34,7 @@ from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import EnvironmentVariable, LaunchConfiguration
 from launch_ros.actions import Node
 
-from smabo_ros import robot_config
+from smabo_ros import robot_config, robot_package
 
 
 def initial_mode(slam: str, map_: str) -> str:
@@ -46,9 +50,20 @@ def _launch_setup(context):
                             "navigation does not run (pick a model with it, e.g. mobile)")]
     navigation = get_package_share_directory("smabo_navigation")
     nav2_params = os.path.join(navigation, "config", "nav2_params.yaml")
+    slam_params = os.path.join(navigation, "config", "slam_toolbox.yaml")
+    slam_backend = LaunchConfiguration("slam_backend").perform(context)
+    cartographer_config = ""
+    what = "navigation"
+    if "package" in cfg:
+        pkg = cfg["package"]
+        nav2_params = robot_package.path_of(pkg, "nav2_params")
+        cartographer_config = robot_package.path_of(pkg, "cartographer") or ""
+        slam_params = robot_package.path_of(pkg, "slam_toolbox") or ""
+        slam_backend = "cartographer" if cartographer_config else "slam_toolbox"
+        what = f"navigation (uploaded package; SLAM: {slam_backend})"
     map_ = LaunchConfiguration("map").perform(context)
     return [
-        LogInfo(msg=f"robot {cfg['name']}: navigation"),
+        LogInfo(msg=f"robot {cfg['name']}: {what}"),
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource(os.path.join(
                 get_package_share_directory("nav2_bringup"), "launch", "navigation_launch.py")),
@@ -64,8 +79,9 @@ def _launch_setup(context):
                 "initial_map": map_,
                 "maps_dir": LaunchConfiguration("maps_dir"),
                 "nav2_params": nav2_params,
-                "slam_backend": LaunchConfiguration("slam_backend"),
-                "slam_params": os.path.join(navigation, "config", "slam_toolbox.yaml"),
+                "slam_backend": slam_backend,
+                "slam_params": slam_params,
+                "cartographer_config": cartographer_config,
             }],
         ),
     ]

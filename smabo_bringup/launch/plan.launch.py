@@ -5,6 +5,9 @@ otherwise it says so and exits. In the plan container, stack_runner starts it wi
 the model motion planning uses when it is started from the screen (and restarts it
 when that model changes). move_group reads the
 model's URDF and SRDF; the core container (bringup.launch.py) publishes the same URDF.
+With a robot package uploaded from the screen (smabo_ros robot_package), move_group
+runs on the package's own URDF, SRDF, kinematics, joint limits and controllers, and
+servo_trajectory_bridge serves its controllers.
 
 Arguments:
   robot  the robot model (default: $SMABO_ROBOT, else base).
@@ -14,6 +17,7 @@ Arguments:
 
 import os
 
+import yaml
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, LogInfo, OpaqueFunction
@@ -21,7 +25,29 @@ from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import EnvironmentVariable, LaunchConfiguration
 from launch_ros.actions import Node
 
-from smabo_ros import robot_config
+from smabo_ros import robot_config, robot_package
+
+
+def _package_nodes(cfg: dict, sim: bool) -> list:
+    """move_group and the servo bridge for an uploaded plan package."""
+    pkg = cfg["package"]
+    ompl_path = os.path.join(get_package_share_directory("smabo_moveit_config"), "config",
+                             "ompl_planning.yaml")
+    with open(ompl_path, encoding="utf-8") as f:
+        smabo_ompl = yaml.safe_load(f)
+    params = robot_package.moveit_params(pkg, cfg["name"], smabo_ompl)
+    ctrls = robot_package.controllers(pkg)
+    joints = robot_package.movable(robot_package.urdf_info(params["robot_description"]))
+    return [
+        LogInfo(msg=f"robot {cfg['name']}: motion planning (uploaded package; controllers "
+                    f"{', '.join(c['name'] for c in ctrls)})"),
+        Node(package="moveit_ros_move_group", executable="move_group", output="screen",
+             parameters=[params]),
+        Node(package="smabo_ros", executable="servo_trajectory_bridge",
+             name="servo_trajectory_bridge", output="screen",
+             parameters=[{"simulate": sim, "joints": joints,
+                          "action_names": [f"{c['name']}/{c['action_ns']}" for c in ctrls]}]),
+    ]
 
 
 def _launch_setup(context):
@@ -29,8 +55,10 @@ def _launch_setup(context):
     if not robot_config.stacks(cfg)["plan"]:
         return [LogInfo(msg=f"robot {cfg['name']} has no arm: motion planning does not run "
                             "(pick a model with it, e.g. arm)")]
-    moveit = get_package_share_directory("smabo_moveit_config")
     sim = LaunchConfiguration("sim").perform(context).strip().lower() in ("true", "1", "yes")
+    if "package" in cfg:
+        return _package_nodes(cfg, sim)
+    moveit = get_package_share_directory("smabo_moveit_config")
     return [
         LogInfo(msg=f"robot {cfg['name']}: motion planning"),
         IncludeLaunchDescription(

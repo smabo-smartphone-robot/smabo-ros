@@ -17,6 +17,11 @@ a model that has what it needs:
 The URDF (smabo.urdf.xacro args) core publishes is that of the running stacks'
 models merged (merge); with none running, SMABO_ROBOT's (unset: ``base``).
 
+A robot package uploaded from the control screen (robot_package) is a model too:
+``~/smabo-robot/<name>.yaml`` is ``{package: {kind, files, meshes}}`` and its files
+are in ``~/smabo-robot/<name>/``. It serves the one stack it was uploaded for with
+its own URDF and settings; merged with others, its URDF is the one used.
+
 Pure Python (no ROS) so it is tested without ROS; the launch files,
 robot_manager and stack_runner read it.
 """
@@ -40,6 +45,22 @@ class ConfigError(ValueError):
     pass
 
 
+DEFAULT_USER_DIR = "~/smabo-robot"
+
+
+def user_dir() -> str:
+    """Where robot packages uploaded from the control screen are kept:
+    $SMABO_ROBOTS_DIR (docker-compose mounts the host's ~/smabo-robot there), else
+    ~/smabo-robot. Made when missing."""
+    d = os.path.abspath(os.path.expanduser(
+        os.environ.get("SMABO_ROBOTS_DIR", "").strip() or DEFAULT_USER_DIR))
+    try:
+        os.makedirs(d, exist_ok=True)
+    except OSError:
+        pass
+    return d
+
+
 def robots_dir() -> str:
     from ament_index_python.packages import get_package_share_directory
     return os.path.join(get_package_share_directory("smabo_description"), "robots")
@@ -59,6 +80,15 @@ def parse(data: object) -> dict:
         data = {}
     if not isinstance(data, dict):
         raise ConfigError("the robot configuration must be a mapping")
+    if "package" in data:
+        from . import robot_package
+        if set(data) != {"package"}:
+            raise ConfigError("an uploaded package's model has only the key package")
+        try:
+            pkg = robot_package.parse(data["package"])
+        except robot_package.PackageError as e:
+            raise ConfigError(str(e)) from None
+        return {"mount": "none", "breadboard": False, "hand": False, "arm": None, "package": pkg}
     unknown = set(data) - {"mount", "breadboard", "hand", "arm"}
     if unknown:
         raise ConfigError(f"unknown keys: {', '.join(sorted(unknown))}")
@@ -99,15 +129,18 @@ def load(name_or_path: str | None = None, directory: str | None = None) -> dict:
     except ConfigError as e:
         raise ConfigError(f"{path}: {e}") from None
     cfg["name"] = os.path.splitext(os.path.basename(path))[0]
+    if "package" in cfg:
+        cfg["package"]["dir"] = os.path.join(os.path.dirname(os.path.abspath(path)), cfg["name"])
+        cfg["source"] = os.path.abspath(path)
     return cfg
 
 
 def list_robots(directory: str | None = None, extra_dir: str | None = None) -> list[dict]:
     """The configurations to choose from: the shipped ones (by name) and the files in
-    ``extra_dir`` ($SMABO_ROBOTS_DIR; by path). Unreadable files are left out."""
+    ``extra_dir`` (user_dir: the uploaded packages; by path). Unreadable files are left out."""
     out = []
     dirs = [(directory or robots_dir(), False)]
-    extra = extra_dir if extra_dir is not None else os.environ.get("SMABO_ROBOTS_DIR", "")
+    extra = extra_dir if extra_dir is not None else user_dir()
     if extra:
         dirs.append((os.path.expanduser(extra), True))
     for d, by_path in dirs:
@@ -133,6 +166,8 @@ def xacro_args(cfg: dict) -> dict[str, str]:
 
 def stacks(cfg: dict) -> dict[str, bool]:
     """Which stacks run on this robot."""
+    if "package" in cfg:
+        return {s: s == cfg["package"]["kind"] for s in STACKS}
     return {"nav": cfg["mount"] in NAV_MOUNTS, "plan": cfg["arm"] is not None}
 
 
@@ -142,6 +177,10 @@ def merge(cfgs: list[dict], fallback: dict) -> dict:
     any has it. Without any: ``fallback``. Its name joins theirs ("mobile + arm")."""
     if not cfgs:
         return dict(fallback)
+    packages = [c for c in cfgs if "package" in c]
+    if packages:
+        # an uploaded package's URDF is the whole robot: it cannot take other parts
+        return dict(packages[0])
     mount = next((c["mount"] for c in cfgs if c["mount"] != "none"), "none")
     arm = next((c["arm"] for c in cfgs if c["arm"] is not None), None)
     names = []
@@ -154,7 +193,14 @@ def merge(cfgs: list[dict], fallback: dict) -> dict:
 
 
 def build_urdf(cfg: dict) -> str:
-    """The URDF of smabo.urdf.xacro for this configuration (RuntimeError when xacro fails)."""
+    """The URDF of smabo.urdf.xacro for this configuration, or an uploaded package's
+    (RuntimeError when xacro fails)."""
+    if "package" in cfg:
+        from . import robot_package
+        try:
+            return robot_package.build_urdf(cfg["package"], cfg["name"])
+        except (OSError, robot_package.PackageError) as e:
+            raise RuntimeError(f"{cfg['name']}: {e}") from None
     from ament_index_python.packages import get_package_share_directory
     path = os.path.join(get_package_share_directory("smabo_description"), "urdf",
                         "smabo.urdf.xacro")
