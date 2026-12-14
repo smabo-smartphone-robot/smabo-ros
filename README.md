@@ -16,11 +16,6 @@ ESP32 とブラウザ（smabo-web）はスマホにつなぎます。
 このリポジトリの `smabo_ros_bridge` は、カチャカの PC 側 ROS 2 ブリッジと同じ考え方で、
 **smabo-app のサーバーにクライアントとしてつなぎ**、smabo の通信を ROS 2 のトピックに変換します。
 
-> 以前の名前は smabo-brain-ros です。パッケージ `smabo_brain_ros` は `smabo_ros` に、Docker イメージは
-> `smabo-ros:humble` に変わりました（前のイメージから移るときは `docker compose build` し直します）。
-> 以前 PC で動かしていた Python のサーバー（WebSocket の中継）は使わなくなりました。それを使う構成の
-> 最後の版は、各リポジトリのタグ `v0.2.x` にあります。
-
 ## パッケージ構成
 
 | パッケージ | ビルドタイプ | 内容 |
@@ -402,10 +397,9 @@ open http://localhost:9091/                     # smabo-ros の操作画面（Na
   `modes.lidar` で配信（`lidar_ld06.py`）。詳細は smabo-esp32 の README を参照。
 - コンテナ内の DDS（Fast DDS）は **UDP のみ**で、共有メモリ（SHM）トランスポートは使いません
   （`docker/fastdds_udp.xml` を `FASTRTPS_DEFAULT_PROFILES_FILE` で全ノードに適用）。SHM のままだと、
-  モードの開始・停止を繰り返したあとに、ノードが `publish()` の中で止まったままになることがありました
+  Nav2・MoveIt の開始・停止を繰り返したあとに、ノードが `publish()` の中で止まったままになることがありました
   （Fast DDS 2.6 の送信スレッドが他プロセスの SHM ポートを待ち続け、rclpy は GIL を持ったまま待つため
-  ノード全体が停止）。以前の mode_manager で起きたときは、モードの状態が止まり、smabo-ros の操作画面に
-  「no mode manager on this smabo-ros」と表示されていました。コンテナどうしは同じホストネットワークの UDP で通信します。
+  ノード全体が停止）。コンテナどうしは同じホストネットワークの UDP で通信します。
 
 ## バージョンと互換性
 

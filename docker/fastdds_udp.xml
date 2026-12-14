@@ -6,8 +6,7 @@
   publish(): Fast DDS's sender thread waited forever on another process's
   shared-memory port (SharedMemTransport::push_discard) while holding the
   writer's lock. In rclpy, publish() keeps the GIL while it waits, so the whole
-  node stopped (seen in mode_manager: /mode/state stopped and the screen showed
-  "no mode manager"). It came after the nav / plan stacks had been started and
+  node stopped. It came after the nav / plan stacks had been started and
   stopped many times. Loopback UDP is fast enough for this graph.
 
   Used by every node in the container through FASTRTPS_DEFAULT_PROFILES_FILE
