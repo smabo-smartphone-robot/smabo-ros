@@ -115,6 +115,15 @@ def generate_launch_description():
             condition=IfCondition(PythonExpression(["'", hub_url, "' != ''"])),
         ),
 
+        # --- tools for the server's LLM: Nav2 and MoveIt2 ---
+        Node(
+            package="smabo_ros",
+            executable="llm_tools",
+            name="llm_tools",
+            output="screen",
+            condition=IfCondition(PythonExpression(["'", hub_url, "' != ''"])),
+        ),
+
         # --- rosbridge: WS <-> ROS2 ---
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource(

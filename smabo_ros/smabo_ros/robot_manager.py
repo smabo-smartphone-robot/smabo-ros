@@ -27,6 +27,11 @@ stacks that model has are started with it.
                           "running": true}, "plan": {...}},
        "busy": false, "message": "", "error": ""}
 
+  /robot/driver   std_msgs/String, JSON (latched): the base or the arm, of the models
+                  nav and plan use (running or not), that has its own ROS 2 driver;
+                  hub_bridge makes it a device of smabo-app's server:
+      {"base": {"max_linear", "max_angular"} | null, "joints": [...], "controllers": [...]}
+
 stacks.<s>.robot: the model it uses; enabled: started from the screen (its
 stack_runner runs it); available: its container's stack_runner is up; running: it
 is ready (Nav2's bt_navigator, MoveIt's move_group).
@@ -47,14 +52,13 @@ from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile
 from std_msgs.msg import String
 
-from smabo_interfaces.srv import GetConfig
-
 from . import robot_config, robot_package
 
 # a node that is up once the stack is ready to use
 READY_NODE = {"nav": "bt_navigator", "plan": "move_group"}
 # the stack_runner of each stack's container
 RUNNER_NODE = {s: f"{s}_runner" for s in robot_config.STACKS}
+DRIVER_CMD = "/robot/cmd_vel"   # what a base's own driver listens on (hub_bridge publishes it)
 DEFAULT_ASSIGN = {"nav": "mobile", "plan": "arm"}
 
 
@@ -82,13 +86,37 @@ def robot_state(cfg: dict | None, robots: list[dict], assign: dict[str, str],
     }
 
 
-def plan_warnings(arm_joints: dict | None, esp32_cfg: dict | None) -> list[str]:
-    """plan's warnings: an uploaded package's joints against the ESP32's servos (when
-    both are known). Planning still runs (the arm may be simulated, or the ESP32 not
-    connected yet)."""
-    if not arm_joints or not esp32_cfg:
+def plan_warnings(arm: dict | None, joints: list[dict] | None, served: set[str] = frozenset(),
+                  running: bool = False) -> list[str]:
+    """plan's warnings for an uploaded package's arm ({"connection", "joints", "actions"}).
+    Planning still runs (the arm may be simulated, or not connected yet).
+
+    On smabo's servos: its joints against the robot's (``joints``, None: not known yet).
+    With its own driver: while plan runs, the actions nobody serves (not in ``served``)."""
+    if not arm:
         return []
-    return robot_package.check_servos(arm_joints, esp32_cfg)
+    if arm["connection"] == "driver":
+        return [f"no driver serves {a} yet: start the arm's ROS 2 driver"
+                for a in arm["actions"] if running and a not in served]
+    return robot_package.check_joints(arm["joints"], joints) if joints is not None else []
+
+
+def nav_warnings(nav: dict | None, base: dict | None, driven: bool) -> list[str]:
+    """nav's warnings: ``nav`` {"connection", "linear", "angular"} (how fast Nav2 may drive)
+    against the robot's ``base`` (/base; None: not known yet), or, with its own driver,
+    whether one takes the commands (``driven``)."""
+    if not nav:
+        return []
+    if nav["connection"] == "driver":
+        return [] if driven else [f"no driver takes {DRIVER_CMD} yet: start the base's ROS 2 driver"]
+    out = []
+    for key, limit, unit, param in (("linear", "max_linear", "m/s", "max_vel_x"),
+                                    ("angular", "max_angular", "rad/s", "max_vel_theta")):
+        want, have = nav[key], (base or {}).get(limit)
+        if want is not None and isinstance(have, (int, float)) and want > have + 1e-6:
+            out.append(f"Nav2 may drive at {want:g} {unit}, but the robot's limit is {have:g} {unit}:"
+                       f" lower {param} in nav2_params.yaml")
+    return out
 
 
 def shown_warnings(cfg: dict | None, assign: dict[str, str], enabled: dict[str, bool]) -> dict:
@@ -138,7 +166,7 @@ class RobotManager(Node):
         self.declare_parameter("nav_robot", "")   # empty: $SMABO_NAV_ROBOT, else mobile
         self.declare_parameter("plan_robot", "")  # empty: $SMABO_PLAN_ROBOT, else arm
         self.declare_parameter("rsp_node", "robot_state_publisher")
-        self.declare_parameter("esp32_config_topic", "esp32/config")
+        self.declare_parameter("joints_topic", "joints")
         p = lambda n: self.get_parameter(n).value  # noqa: E731
         self._lock = threading.Lock()
         self._busy = False
@@ -167,8 +195,10 @@ class RobotManager(Node):
         # which is what merged() gives here
         self._cfg = self._merged_or_none()
         self._robots = self._list()
-        self._esp32_cfg: dict | None = None
-        self._arm_joints: tuple[tuple, dict | None] = ((), None)   # (model key, joints)
+        self._joints: list[dict] | None = None   # the robot's, from smabo-app
+        self._base: dict | None = None           # the robot's /base
+        self._read: dict[str, tuple[tuple, dict | None]] = {}   # stack -> (model key, what it has)
+        self._driver = ""
         group = ReentrantCallbackGroup()
         self._rsp = self.create_client(SetParameters, f"/{p('rsp_node')}/set_parameters",
                                        callback_group=group)
@@ -176,13 +206,11 @@ class RobotManager(Node):
         self._pub = self.create_publisher(String, "robot/state", latched)
         self.create_subscription(String, "robot/command", self._on_command, 10,
                                  callback_group=group)
-        # the ESP32's settings (from smabo-app's hub): its servos for the arm's joints
-        self.create_subscription(String, p("esp32_config_topic"), self._on_esp32_config, 10,
+        # the robot's joints (smabo-app's, latched by hub_bridge), to check the arm's against
+        self.create_subscription(String, p("joints_topic"), self._on_joints, latched,
                                  callback_group=group)
-        # ... or asked for (the topic only comes when the ESP32 connects or changes)
-        self._esp32_get = self.create_client(GetConfig, "/smabo/esp32/get_config",
-                                             callback_group=group)
-        self.create_timer(10.0, self._ask_esp32_config, callback_group=group)
+        self.create_subscription(String, "base", self._on_base, latched, callback_group=group)
+        self._driver_pub = self.create_publisher(String, "robot/driver", latched)
         self.create_timer(1.0, self._publish, callback_group=group)
         self._publish()
         self.get_logger().info(
@@ -204,56 +232,100 @@ class RobotManager(Node):
             self.get_logger().warning(f"cannot list robot models: {e}")
             return []
 
-    def _on_esp32_config(self, msg: String) -> None:
+    def _on_joints(self, msg: String) -> None:
         try:
-            cfg = json.loads(msg.data)
+            joints = json.loads(msg.data)["joints"]
+        except (TypeError, ValueError, KeyError):
+            return
+        if isinstance(joints, list):
+            with self._lock:
+                self._joints = joints
+
+    def _on_base(self, msg: String) -> None:
+        try:
+            base = json.loads(msg.data)
         except (TypeError, ValueError):
             return
-        if isinstance(cfg, dict):
-            with self._lock:
-                self._esp32_cfg = cfg
+        with self._lock:
+            self._base = base if isinstance(base, dict) else None
 
-    def _ask_esp32_config(self) -> None:
-        """While plan runs and no ESP32 settings came yet, ask the bridge for them."""
-        if self._esp32_cfg is not None or not self._enabled.get("plan"):
-            return
-        if not self._esp32_get.service_is_ready():
-            return
-        future = self._esp32_get.call_async(GetConfig.Request())
-
-        def done(f):
-            res = f.result()
-            if res is not None and res.ok:
-                self._on_esp32_config(String(data=res.json))
-        future.add_done_callback(done)
-
-    def _plan_arm_joints(self) -> dict | None:
-        """An uploaded plan package's controller joints and ranges (cached per file)."""
+    def _model(self, stack: str) -> dict | None:
+        """What the model ``stack`` uses has, for the warnings and /robot/driver (cached per file)."""
         try:
-            cfg = robot_config.load(self._assign["plan"])
+            cfg = robot_config.load(self._assign[stack])
         except robot_config.ConfigError:
             return None
+        key = model_key(cfg)
+        if self._read.get(stack, ((), None))[0] != key:
+            has = None
+            try:
+                has = self._plan_arm(cfg) if stack == "plan" else self._nav_base(cfg)
+            except Exception as e:   # noqa: BLE001  (a broken package: the stack's own start reports it)
+                self.get_logger().warning(f"cannot read the {stack} model: {e}")
+            self._read[stack] = (key, has)
+        return self._read[stack][1]
+
+    @staticmethod
+    def _plan_arm(cfg: dict) -> dict | None:
+        """An uploaded plan package's arm: its connection, the controllers' joints with
+        their ranges and the controllers' actions."""
         if "package" not in cfg:
             return None
-        key = model_key(cfg)
-        if self._arm_joints[0] != key:
-            joints = None
-            try:
-                joints = robot_package.plan_joint_ranges(cfg["package"], cfg["name"])
-            except Exception as e:   # noqa: BLE001  (a broken package: plan's own start reports it)
-                self.get_logger().warning(f"cannot read the plan model's joints: {e}")
-            self._arm_joints = (key, joints)
-        return self._arm_joints[1]
+        pkg = cfg["package"]
+        return {"connection": pkg["connection"],
+                "joints": robot_package.plan_joint_ranges(pkg, cfg["name"]),
+                "actions": robot_package.action_names(pkg),
+                "driver": (robot_package.driver_arm(pkg, cfg["name"])
+                           if pkg["connection"] == "driver" else None)}
+
+    @staticmethod
+    def _nav_base(cfg: dict) -> dict:
+        """How fast Nav2 may drive, and what moves the base."""
+        if "package" in cfg:
+            params = robot_package.path_of(cfg["package"], "nav2_params")
+        else:
+            from ament_index_python.packages import get_package_share_directory
+            params = os.path.join(get_package_share_directory("smabo_navigation"), "config", "nav2_params.yaml")
+        linear, angular = robot_package.nav_speeds(params)
+        return {"connection": cfg["package"]["connection"] if "package" in cfg else "servo",
+                "linear": linear, "angular": angular}
+
+    def _tell_driver(self, nav: dict | None, arm: dict | None) -> None:
+        own = (arm or {}).get("driver") or {"joints": [], "controllers": []}
+        base = None
+        if nav and nav["connection"] == "driver":
+            base = {k: v for k, v in (("max_linear", nav["linear"]), ("max_angular", nav["angular"]))
+                    if v is not None}
+            base["on"] = True
+        text = json.dumps({"base": base, **own})
+        if text != self._driver:
+            self._driver = text
+            self._driver_pub.publish(String(data=text))
+
+    def _served(self, arm: dict | None) -> set[str]:
+        """Which of the arm's actions a node serves (only the server publishes the status)."""
+        return {a for a in (arm or {}).get("actions", [])
+                if self.count_publishers(f"/{a}/_action/status") > 0}
 
     def _publish(self) -> None:
-        joints = self._plan_arm_joints() if self._enabled.get("plan") else None
+        nav, arm = self._model("nav"), self._model("plan")
+        self._tell_driver(nav, arm)
+        if not self._enabled.get("plan"):
+            arm = None
+        if not self._enabled.get("nav"):
+            nav = None
+        driven = self.count_subscribers(DRIVER_CMD) > 0
+        served = self._served(arm)
+        nodes = set(self.get_node_names())
         robots = self._list()   # arms uploaded from the screen join the choices right away
         with self._lock:
             self._robots = robots
             warnings = shown_warnings(self._cfg, self._assign, self._enabled)
-            warnings["plan"] = warnings.get("plan", []) + plan_warnings(joints, self._esp32_cfg)
+            warnings["plan"] = warnings.get("plan", []) + plan_warnings(
+                arm, self._joints, served, running=READY_NODE["plan"] in nodes)
+            warnings["nav"] = warnings.get("nav", []) + nav_warnings(nav, self._base, driven)
             state = robot_state(self._cfg, self._robots, self._assign, self._enabled,
-                                set(self.get_node_names()), self._busy, self._message,
+                                nodes, self._busy, self._message,
                                 self._error, warnings, dict(self._revs))
         self._pub.publish(String(data=json.dumps(state, ensure_ascii=False)))
 
@@ -318,7 +390,7 @@ class RobotManager(Node):
                 self._cfg, self._assign, self._enabled = cfg, assign, enabled
                 if reload:
                     self._revs[reload] += 1
-                    self._arm_joints = ((), None)
+                    self._read.pop(reload, None)
                 self._robots = self._list()
             self.get_logger().info(f"{what}; robot {cfg['name']}")
             self._say(message=what)

@@ -25,7 +25,7 @@ from rclpy.node import Node
 from builtin_interfaces.msg import Duration
 from control_msgs.action import FollowJointTrajectory
 from sensor_msgs.msg import JointState
-from trajectory_msgs.msg import JointTrajectory
+from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 
 # All servo joints from smabo-esp32 config (used only for the simulated
 # /joint_states stream so MoveIt has a complete state).
@@ -119,6 +119,12 @@ class ServoTrajectoryBridge(Node):
         idx = 0
         while rclpy.ok():
             if goal_handle.is_cancel_requested:
+                # The ESP32 has the whole trajectory and would follow it to the end:
+                # the point it has reached replaces the rest
+                if traj.points:
+                    hold = JointTrajectory(joint_names=list(traj.joint_names))
+                    hold.points = [JointTrajectoryPoint(positions=traj.points[max(idx - 1, 0)].positions)]
+                    self._cmd_pub.publish(hold)
                 goal_handle.canceled()
                 return FollowJointTrajectory.Result()
 

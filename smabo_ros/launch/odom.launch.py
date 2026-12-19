@@ -23,7 +23,7 @@ def generate_launch_description():
                 "publish_tf": True,
                 "input_topic": "server/odom",
                 "wheel_topic": "wheel_vel",
-                "config_topic": "esp32/config",
+                "base_topic": "base",
                 "output_topic": "odom",
             }],
         ),

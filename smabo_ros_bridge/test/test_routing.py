@@ -10,14 +10,20 @@ def test_device_topics_go_into_ros_under_their_canonical_names():
     assert t["/imu/data"] == ("/imu/data", "sensor_msgs/msg/Imu")
     # raw camera signalling and audio stay available to extensions
     assert t["/webrtc/offer"][0] == "/webrtc/offer"
-    assert t["/speech/audio"] == ("/speech/audio", "audio_common_msgs/msg/AudioData")
+    assert t["/speech/audio"] == ("/speech/audio", "smabo_interfaces/msg/SpeechAudio")
     # made by the hub: /server/info stays out; /odom comes in under another
     # name, for odom_node to re-stamp in ROS time
     assert "/server/info" not in t
     assert t["/odom"] == ("/server/odom", "nav_msgs/msg/Odometry")
     # results made on the phone come in too
-    assert t["/speech/recognized"] == ("/speech/recognized", "std_msgs/msg/String")
+    assert t["/speech/recognized"] == ("/speech/recognized", "smabo_interfaces/msg/SpeechText")
     assert t["/vision/detections"][0] == "/vision/detections"
+
+
+def test_the_joints_and_the_base_are_kept_for_nodes_that_start_later():
+    for topic in ("/joints", "/base"):
+        assert routing.inbound_table()[topic] == (topic, "std_msgs/msg/String")
+        assert topic in routing.LATCHED
 
 
 def test_ros_commands_go_to_the_hub_with_the_ext_prefix():
@@ -62,6 +68,7 @@ def test_the_phones_text_does_not_come_straight_back():
     g.came_in("/speech/recognized", hi)
     now[0] += routing.ECHO_S + 0.1
     assert not g.is_echo("/speech/recognized", hi)        # the same words said again later
+    assert g.tracks("/speech/recognized") and not g.tracks("/scan")
     g.came_in("/scan", {"ranges": []})
     assert not g.is_echo("/scan", {"ranges": []})         # one-way topics are not tracked
 
@@ -75,3 +82,15 @@ def test_web_and_app_commands_are_seen_in_ros_under_observed():
     assert "/observed/app/speech/say" not in t                                  # the app does not send it
     # never the canonical names the robot obeys
     assert all(ros.startswith("/observed/") for k, (ros, _) in t.items() if k.startswith("/observed/"))
+
+
+def test_llm_topics_pass_through_as_json_strings():
+    # ROS nodes can register tools and answer their calls, type to the hub's
+    # conversation host and read its answers (std_msgs/String with JSON / text)
+    out = routing.outbound_table()
+    assert out["/tools"] == out["/tool/result"] == out["/llm/input"] == "std_msgs/msg/String"
+    t = routing.inbound_table()
+    for topic in ("/tool/call", "/tools/status", "/llm/reply"):
+        assert t[topic] == (topic, "std_msgs/msg/String")
+    # only recognised speech goes both ways (the echo guard handles it)
+    assert routing.both_ways() == {"/speech/recognized"}

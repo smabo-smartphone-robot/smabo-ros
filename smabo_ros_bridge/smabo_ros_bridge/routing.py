@@ -44,6 +44,9 @@ HUB_ONLY = frozenset({"/server/info"})
 # odom -> base_link tf (or, with odom_source:=ros, integrates /wheel_vel itself).
 SERVER_TOPICS = {"/odom": "/server/odom"}
 
+# Sent once and on change: kept in ROS for nodes that start later (latched).
+LATCHED = frozenset({"/joints", "/base"})
+
 # How long a message put into ROS counts as ours when it comes back.
 ECHO_S = 2.0
 
@@ -75,18 +78,19 @@ def outbound_table() -> dict[str, str]:
     return {t: ty for t, ty in EXTENSION_PUBLISH.items() if t != "/hello"}
 
 
-def first_frames() -> list[dict]:
+def first_frames(program: str = "") -> list[dict]:
     """What the bridge sends right after connecting.
 
     The /ext advertise tells the hub this is the extension, and /hello reports
-    the protocol number.
+    the protocol number. ``program``: the same as in the device link's (device_link.py).
     """
     frames = []
     frames.append({"op": "advertise", "topic": f"{EXTENSION_PREFIX}/hello", "type": "std_msgs/msg/String"})
     for topic, msg_type in outbound_table().items():
         frames.append({"op": "advertise", "topic": f"{EXTENSION_PREFIX}{topic}", "type": msg_type})
     frames.append(publish_frame("/hello", {"data": json.dumps(
-        {"protocol": PROTOCOL_VERSION, "client": CLIENT, "version": VERSION})}))
+        {"protocol": PROTOCOL_VERSION, "client": CLIENT, "version": VERSION,
+         **({"program": program} if program else {})})}))
     return frames
 
 
@@ -121,6 +125,9 @@ class EchoGuard:
         self._both = both_ways
         self._clock = clock
         self._seen: dict[str, list[tuple[float, str]]] = {}
+
+    def tracks(self, topic: str) -> bool:
+        return topic in self._both
 
     def came_in(self, topic: str, msg: dict) -> None:
         if topic in self._both:

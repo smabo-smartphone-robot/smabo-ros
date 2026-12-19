@@ -6,8 +6,8 @@
  ],
  "cases": [
   {
-   "name": "no config: the defaults (wheel_separation 0.13, odom / base_link)",
-   "config": {},
+   "name": "no /base: the defaults (wheel_separation 0.13, odom / base_link)",
+   "base": {},
    "steps": [
     [
      0.1,
@@ -285,9 +285,9 @@
   },
   {
    "name": "turning in place",
-   "config": {
-    "dc": {
-     "wheel_separation": 0.5
+   "base": {
+    "wheels": {
+     "separation": 0.5
     }
    },
    "steps": [
@@ -477,12 +477,12 @@
   },
   {
    "name": "an arc, with the frames and covariance from the config",
-   "config": {
-    "dc": {
-     "wheel_separation": 0.12
+   "base": {
+    "wheels": {
+     "separation": 0.12
     },
-    "encoder": {
-     "odom_frame": "odom2",
+    "odom": {
+     "frame": "odom2",
      "base_frame": "base_footprint",
      "covariance": {
       "pose_xx": 0.01,
@@ -860,9 +860,9 @@
   },
   {
    "name": "the heading wraps past pi; a sample with dt <= 0 is skipped",
-   "config": {
-    "dc": {
-     "wheel_separation": 0.1
+   "base": {
+    "wheels": {
+     "separation": 0.1
     }
    },
    "steps": [

@@ -164,3 +164,28 @@ def check_json_object(text: str) -> dict:
     if not isinstance(value, dict):
         raise ValueError("expected a JSON object")
     return value
+
+
+class ToolLists:
+    """The LLM tools registered from several ROS topics, sent to the hub as one list."""
+
+    def __init__(self) -> None:
+        self._lists: dict[str, list] = {}
+
+    def put(self, source: str, data: str) -> bool:
+        """``source``'s list replaces what it sent before; False when it is not a list."""
+        try:
+            tools = json.loads(data)
+        except ValueError:
+            return False
+        if not isinstance(tools, list):
+            return False
+        self._lists[source] = tools
+        return True
+
+    @property
+    def any(self) -> bool:
+        return any(self._lists.values())
+
+    def merged(self) -> str:
+        return json.dumps([t for tools in self._lists.values() for t in tools], ensure_ascii=False)

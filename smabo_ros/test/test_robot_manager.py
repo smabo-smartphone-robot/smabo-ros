@@ -8,7 +8,7 @@ pytest.importorskip("rclpy")  # robot_manager imports rclpy at the top
 
 from smabo_ros import robot_config as rc  # noqa: E402
 from smabo_ros.robot_manager import (  # noqa: E402
-    check_assign, merged, model_key, plan_warnings, robot_state, shown_warnings)
+    check_assign, merged, model_key, nav_warnings, plan_warnings, robot_state, shown_warnings)
 
 ROBOTS = os.path.join(os.path.dirname(__file__), "..", "..", "smabo_description", "robots")
 ASSIGN = {"nav": "mobile", "plan": "arm"}
@@ -63,15 +63,38 @@ def test_merged_model_of_the_running_stacks(shipped):
 
 
 def test_plan_warnings():
-    joints = {"j1": (-1.5708, 1.5708)}
-    assert plan_warnings(None, {"servos": {}}) == [] and plan_warnings(joints, None) == []
-    assert plan_warnings(joints, {"servos": {"joints": {}}}) == [
-        "no servo j1 in the ESP32's settings (servos.joints)"]
-    assert plan_warnings(joints, {"servos": {"joints": {"j1": {
-        "min_angle": -90, "max_angle": 90}}}}) == []
-    assert plan_warnings(joints, {"servos": {"joints": {"j1": {
-        "min_angle": 0, "max_angle": 90}}}}) == [
-        "j1: the URDF's range -90..90° is not the servo's 0..90°"]
+    arm = {"connection": "servo", "joints": {"j1": (-1.5708, 1.5708)}, "actions": ["a/follow"]}
+    assert plan_warnings(None, []) == [] and plan_warnings(arm, None) == []
+    assert plan_warnings(arm, []) == ["the robot has no joint j1 (the ESP32's servos: add it to"
+                                      " servos.joints in its settings)"]
+    joint = {"name": "j1", "type": "revolute", "min": -1.570796, "max": 1.570796}
+    assert plan_warnings(arm, [joint]) == []
+    assert plan_warnings(arm, [{**joint, "min": 0}]) == [
+        "j1: the URDF's range -90..90° is not the robot's 0..90°"]
+    slide = {**arm, "joints": {"j1": (0.0, 0.2)}}
+    assert plan_warnings(slide, [{**joint, "type": "prismatic", "min": 0, "max": 0.1}]) == [
+        "j1: the URDF's range 0..200 mm is not the robot's 0..100 mm"]
+
+
+def test_plan_warnings_with_its_own_driver():
+    """smabo's joints do not matter to it; its driver must be there once MoveIt runs."""
+    arm = {"connection": "driver", "joints": {"j1": (-3.0, 3.0)}, "actions": ["a/follow", "g/grip"]}
+    assert plan_warnings(arm, [], set(), running=False) == []
+    assert plan_warnings(arm, [], {"a/follow"}, running=True) == [
+        "no driver serves g/grip yet: start the arm's ROS 2 driver"]
+    assert plan_warnings(arm, [], {"a/follow", "g/grip"}, running=True) == []
+
+
+def test_nav_warnings():
+    nav = {"connection": "servo", "linear": 0.3, "angular": 1.5}
+    assert nav_warnings(None, None, False) == [] == nav_warnings(nav, None, False)
+    assert nav_warnings(nav, {"max_linear": 0.3, "max_angular": 1.5}, False) == []
+    assert nav_warnings(nav, {"max_linear": 0.12, "max_angular": 1.5}, False) == [
+        "Nav2 may drive at 0.3 m/s, but the robot's limit is 0.12 m/s: lower max_vel_x in nav2_params.yaml"]
+    own = {**nav, "connection": "driver"}
+    assert nav_warnings(own, {"max_linear": 0.1}, True) == []
+    assert nav_warnings(own, None, False) == [
+        "no driver takes /robot/cmd_vel yet: start the base's ROS 2 driver"]
 
 
 def test_model_key(tmp_path):

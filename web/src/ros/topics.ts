@@ -6,4 +6,5 @@ export const ROS_PUBLISH: Record<string, string> = {
   '/nav/command':   'std_msgs/msg/String',
   '/robot/command': 'std_msgs/msg/String',
   '/servo/command': 'trajectory_msgs/msg/JointTrajectory',
+  '/trajectory_execution_event': 'std_msgs/msg/String',   // "stop": MoveIt stops the trajectory it runs
 };

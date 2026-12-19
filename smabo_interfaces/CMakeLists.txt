@@ -11,6 +11,8 @@ find_package(std_msgs REQUIRED)
 
 rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/WheelVel.msg"
+  "msg/SpeechAudio.msg"
+  "msg/SpeechText.msg"
   "srv/GetFile.srv"
   "srv/GetConfig.srv"
   "srv/SetConfig.srv"
