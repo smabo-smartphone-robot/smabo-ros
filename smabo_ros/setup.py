@@ -32,6 +32,7 @@ setup(
             "robot_manager = smabo_ros.robot_manager:main",
             "stack_runner = smabo_ros.stack_runner:main",
             "ui_server = smabo_ros.ui_server:main",
+            "llm_tools = smabo_ros.llm_tools:main",
         ],
     },
 )

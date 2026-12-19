@@ -3,7 +3,7 @@
 Used by odom_node with ``odom_source:=ros`` (smabo-app's "Compute odometry" off,
 or its /odom not sent outside). Pure: ``integrate()`` returns plain pose/twist
 values and odom_node builds the ROS messages. Wheel geometry, covariance and
-frame names come from the ESP32's config (``update_config()``).
+frame names come from what the server tells of the base (``/base``, ``update_base()``).
 
 Both integrators are checked against smabo-protocol's odometry_cases.json
 (test/odometry_cases.json here, packages/smabo_hub/test/ in smabo-app), so
@@ -45,7 +45,7 @@ def build_twist_covariance(cov_cfg: dict) -> list[float]:
 class Odometry:
     """Stateful integrator returning raw pose/twist values (no message, no time).
 
-    Call update_config() on config changes and integrate() on each /wheel_vel
+    Call update_base() when /base changes and integrate() on each /wheel_vel
     sample; the caller turns the returned values into whatever message its
     transport needs.
     """
@@ -54,11 +54,11 @@ class Odometry:
         self.x     = 0.0
         self.y     = 0.0
         self.theta = 0.0
-        self._esp32_cfg: dict = {}
+        self._base: dict = {}
 
-    def update_config(self, esp32_cfg: dict) -> None:
-        """Sync wheel geometry / covariance / frame names from an ESP32 config."""
-        self._esp32_cfg = esp32_cfg
+    def update_base(self, base: dict) -> None:
+        """Wheel geometry / covariance / frame names, as in /base."""
+        self._base = base
 
     def integrate(self, v_left: float, v_right: float, dt: float) -> dict | None:
         """Integrate one wheel-velocity sample into the pose.
@@ -84,7 +84,7 @@ class Odometry:
         if dt <= 0:
             return None
 
-        sep = (self._esp32_cfg.get("dc") or {}).get("wheel_separation", 0.13)
+        sep = (self._base.get("wheels") or {}).get("separation") or 0.13
 
         d_l = v_left  * dt
         d_r = v_right * dt
@@ -96,14 +96,14 @@ class Odometry:
         self.theta += d_theta
         self.theta  = math.atan2(math.sin(self.theta), math.cos(self.theta))
 
-        enc = self._esp32_cfg.get("encoder") or {}
+        odom = self._base.get("odom") or {}
         return {
             "x":          self.x,
             "y":          self.y,
             "theta":      self.theta,
             "vx":         d_center / dt,
             "wz":         d_theta  / dt,
-            "cov":        enc.get("covariance") or {},
-            "odom_frame": enc.get("odom_frame", "odom"),
-            "base_frame": enc.get("base_frame", "base_link"),
+            "cov":        odom.get("covariance") or {},
+            "odom_frame": odom.get("frame") or "odom",
+            "base_frame": odom.get("base_frame") or "base_link",
         }

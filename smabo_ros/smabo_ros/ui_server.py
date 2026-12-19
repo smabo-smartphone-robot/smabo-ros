@@ -10,6 +10,7 @@ It also takes the robot packages uploaded from the Motion Plan and Navigation ta
 
   GET    /api/robots                    the uploaded packages
   POST   /api/robots/<name>?kind=plan   a zip (plan | nav) → what was found, what is missing
+         (&connection=driver: an arm with its own ROS 2 driver)
                                         and what does not fit; saved when complete
   DELETE /api/robots/<name>
 
@@ -49,8 +50,8 @@ class RobotApi:
     def list(self) -> dict:
         return {"packages": robot_package.list_packages(self.user)}
 
-    def upload(self, name: str, kind: str, body: bytes) -> dict:
-        result = robot_package.upload(self.user, name, kind, body, reserved_names())
+    def upload(self, name: str, kind: str, body: bytes, connection: str = "servo") -> dict:
+        result = robot_package.upload(self.user, name, kind, body, reserved_names(), connection)
         result["name"] = name
         result["source"] = robot_package.model_path(self.user, name) if result["saved"] else ""
         return result
@@ -93,7 +94,9 @@ class _Handler(SimpleHTTPRequestHandler):
             if method == "GET" and not rest:
                 out = api.list()
             elif method == "POST" and len(rest) == 1:
-                out = api.upload(rest[0], parse_qs(url.query).get("kind", [""])[0], body)
+                query = parse_qs(url.query)
+                out = api.upload(rest[0], query.get("kind", [""])[0], body,
+                                 query.get("connection", ["servo"])[0])
             elif method == "DELETE" and len(rest) == 1:
                 out = api.delete(rest[0])
             else:

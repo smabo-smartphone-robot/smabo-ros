@@ -13,7 +13,7 @@ CASES = json.loads((pathlib.Path(__file__).resolve().parent / "odometry_cases.js
 @pytest.mark.parametrize("case", CASES["cases"], ids=lambda c: c["name"])
 def test_same_odometry_as_smabo_app(case):
     odom = Odometry()
-    odom.update_config(case["config"])
+    odom.update_base(case["base"])
     for i, ((left, right, dt), e) in enumerate(zip(case["steps"], case["expected"])):
         r = odom.integrate(left, right, dt)
         if e is None:

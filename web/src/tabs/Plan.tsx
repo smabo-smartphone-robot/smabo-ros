@@ -9,6 +9,7 @@
 //   - execution    : /execute_trajectory (ExecuteTrajectory action) of the last plan;
 //                    "Execute direct" sends the planned trajectory to /servo/command
 //                    instead (for rosbridge builds without action support)
+//   - stop         : "stop" on /trajectory_execution_event, as RViz does
 //   - fallback     : the goal straight to /servo/command (skips MoveIt)
 import { useEffect, useRef, useState, useCallback } from 'react';
 import * as THREE from 'three';
@@ -16,8 +17,9 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { TransformControls } from 'three/examples/jsm/controls/TransformControls.js';
 import { rosHost } from '../rosHost';
 import { rosClient } from '../ros/ros';
+import { stopExecution } from '../ros/stopExecution';
 import {
-  parseUrdf, parseSrdf, getText, loadMeshes, RobotObject,
+  parseUrdf, parseSrdf, srdfFits, getText, loadMeshes, RobotObject,
   type UrdfModel, type SrdfModel,
 } from '../ros/robotModel';
 import type { ConnStatus } from '../ws/types';
@@ -27,6 +29,7 @@ import { useThemeColors, type ThemeColors } from '../theme';
 import { usePersistentState, isNumberRecord, isNumberRecordOf } from '../hooks/usePersistentState';
 import { tr } from '../i18n';
 
+const SRDF_TRIES = 40;   // 20 s: MoveIt restarts in a few
 const d2r = (d: number) => d * Math.PI / 180;
 const r2d = (r: number) => r * 180 / Math.PI;
 
@@ -155,7 +158,9 @@ export function Plan() {
   const host = rosHost();
   const viewerRef = useRef<HTMLDivElement>(null);
   const s3d = useRef<Scene3D | null>(null);
-  const cancelRef = useRef<(() => void) | null>(null);
+  const executingRef = useRef(false);                    // a goal of /execute_trajectory is running
+  const stopRef = useRef(false);                         // Stop was pressed since the last command
+  const stoppingRef = useRef<(() => void) | null>(null); // ends the repeated stop
 
   const [rosStatus, setRosStatus] = useState<ConnStatus>('disconnected');
   const [loadState, setLoadState] = useState('');
@@ -248,7 +253,13 @@ export function Plan() {
         let sem: SrdfModel = { groups: [], states: [] };
         if (planRunning) {
           setLoadState('loading robot_description_semantic…');
-          sem = parseSrdf(await getText('robot_description_semantic'), model);
+          const load = async () => parseSrdf(await getText('robot_description_semantic'), model);
+          sem = await load();
+          // the model was just changed: the new one's SRDF comes a little later
+          for (let i = 0; alive && i < SRDF_TRIES && !srdfFits(sem, model); i++) {
+            await new Promise(r => setTimeout(r, 500));
+            if (alive) sem = await load();
+          }
         }
         const meshes = await loadMeshes(model, (d, n) => { if (alive) setLoadState(`loading meshes ${d}/${n}…`); });
         if (!alive) return;
@@ -392,22 +403,31 @@ export function Plan() {
 
   const execute = (jt: JointTrajectory | null = traj) => {
     if (!jt) return;
-    cancelRef.current?.();
     setBusy(true);
+    stopRef.current = false;
+    executingRef.current = true;
     say('execute…');
-    const done = (m: string) => { say(m); setBusy(false); cancelRef.current = null; };
-    cancelRef.current = rosClient.sendActionGoal('/execute_trajectory', 'moveit_msgs/action/ExecuteTrajectory',
+    const done = (m: string) => {
+      stoppingRef.current?.();
+      stoppingRef.current = null;
+      executingRef.current = false;
+      setBusy(false);
+      say(m);
+    };
+    rosClient.sendActionGoal('/execute_trajectory', 'moveit_msgs/action/ExecuteTrajectory',
       { trajectory: { joint_trajectory: jt } }, {
-        onResult: v => done(`execute: ${codeName(((v ?? {}) as ExecuteResult).error_code?.val)}`),
+        onResult: v => done(stopRef.current ? 'stopped'
+          : `execute: ${codeName(((v ?? {}) as ExecuteResult).error_code?.val)}`),
         onError: m => done(`execute failed (${m}) — try "Execute direct"`),
       });
   };
 
   const runPlan = async (thenExecute: boolean) => {
     setBusy(true);
+    stopRef.current = false;
     const jt = await plan();
     setBusy(false);
-    if (jt && thenExecute) execute(jt);
+    if (jt && thenExecute && !stopRef.current) execute(jt);
   };
 
   // Send the planned trajectory to the servos as-is (same message servo_trajectory_bridge emits).
@@ -421,10 +441,15 @@ export function Plan() {
   };
 
   const stop = () => {
-    cancelRef.current?.();
-    cancelRef.current = null;
-    setBusy(false);
     say('stop requested');
+    stopRef.current = true;                  // while planning: the plan is not executed
+    if (!executingRef.current || stoppingRef.current) return;
+    stoppingRef.current = stopExecution(() => {
+      stoppingRef.current = null;
+      executingRef.current = false;
+      setBusy(false);
+      say('stop: no answer from MoveIt');
+    });
   };
 
   // Fallback: skip MoveIt, drive the group's servos directly (same path as the Servo tab).

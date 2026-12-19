@@ -40,7 +40,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       ros-humble-topic-tools \
       ros-humble-tf2-ros \
       ros-humble-control-msgs \
-      ros-humble-audio-common-msgs \
       ros-humble-vision-msgs \
     && rm -rf /var/lib/apt/lists/*
 ENV SMABO_WS=/opt/smabo_ws

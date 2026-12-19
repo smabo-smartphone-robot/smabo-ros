@@ -91,3 +91,14 @@ def test_results_and_settings_come_into_ros():
     assert t["/vision/config"][0] == "/vision/config"
     out = routing.outbound_table()
     assert "/speech/say" in out and "/expression" in out     # JSON with an id, from a ROS node
+
+
+def test_tool_lists_are_merged_per_source():
+    t = commands.ToolLists()
+    assert not t.any
+    assert t.put("/tools", '[{"name": "a"}]') and t.put("/smabo/tools", '[{"name": "b"}]')
+    assert [x["name"] for x in json.loads(t.merged())] == ["a", "b"]
+    assert t.put("/tools", "[]")                        # one source clears only its own
+    assert [x["name"] for x in json.loads(t.merged())] == ["b"]
+    assert not t.put("/tools", "{}") and not t.put("/tools", "nope")
+    assert t.any

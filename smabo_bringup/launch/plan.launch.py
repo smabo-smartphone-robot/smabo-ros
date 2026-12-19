@@ -7,12 +7,13 @@ when that model changes). move_group reads the
 model's URDF and SRDF; the core container (bringup.launch.py) publishes the same URDF.
 With a robot package uploaded from the screen (smabo_ros robot_package), move_group
 runs on the package's own URDF, SRDF, kinematics, joint limits and controllers, and
-servo_trajectory_bridge serves its controllers.
+servo_trajectory_bridge serves its controllers; a package marked ``connection: driver``
+(an arm with its own ROS 2 driver) is served by that driver, and the bridge is not started.
 
 Arguments:
   robot  the robot model (default: $SMABO_ROBOT, else base).
   sim    simulate the arm: servo_trajectory_bridge publishes /joint_states from
-         commands (no ESP32 needed for MoveIt). Default: $SMABO_PLAN_SIM, else false.
+         commands (no ESP32 or driver needed for MoveIt). Default: $SMABO_PLAN_SIM, else false.
 """
 
 import os
@@ -29,7 +30,8 @@ from smabo_ros import robot_config, robot_package
 
 
 def _package_nodes(cfg: dict, sim: bool) -> list:
-    """move_group and the servo bridge for an uploaded plan package."""
+    """move_group for an uploaded plan package, and the servo bridge unless the arm has
+    its own driver (simulated, the bridge stands in for that too)."""
     pkg = cfg["package"]
     ompl_path = os.path.join(get_package_share_directory("smabo_moveit_config"), "config",
                              "ompl_planning.yaml")
@@ -38,16 +40,20 @@ def _package_nodes(cfg: dict, sim: bool) -> list:
     params = robot_package.moveit_params(pkg, cfg["name"], smabo_ompl)
     ctrls = robot_package.controllers(pkg)
     joints = robot_package.movable(robot_package.urdf_info(params["robot_description"]))
-    return [
+    actions = robot_package.action_names(pkg)
+    bridged = sim or pkg["connection"] == "servo"
+    nodes = [
         LogInfo(msg=f"robot {cfg['name']}: motion planning (uploaded package; controllers "
-                    f"{', '.join(c['name'] for c in ctrls)})"),
+                    f"{', '.join(c['name'] for c in ctrls)}"
+                    + ("" if bridged else f"; its own driver serves {', '.join(actions)}") + ")"),
         Node(package="moveit_ros_move_group", executable="move_group", output="screen",
              parameters=[params]),
-        Node(package="smabo_ros", executable="servo_trajectory_bridge",
-             name="servo_trajectory_bridge", output="screen",
-             parameters=[{"simulate": sim, "joints": joints,
-                          "action_names": [f"{c['name']}/{c['action_ns']}" for c in ctrls]}]),
     ]
+    if bridged:
+        nodes.append(Node(package="smabo_ros", executable="servo_trajectory_bridge",
+                          name="servo_trajectory_bridge", output="screen",
+                          parameters=[{"simulate": sim, "joints": joints, "action_names": actions}]))
+    return nodes
 
 
 def _launch_setup(context):

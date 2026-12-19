@@ -12,7 +12,8 @@ type Result = {
   name: string; kind: Stack; ok: boolean; saved: boolean; source: string;
   items: Item[]; errors: string[]; warnings: string[]; skipped: number;
 };
-type Pkg = { name: string; kind: Stack; source: string };
+type Connection = 'servo' | 'driver';
+type Pkg = { name: string; kind: Stack; source: string; connection?: Connection };
 
 const NAME = /^[A-Za-z0-9_-]{1,40}$/;
 
@@ -68,6 +69,7 @@ export function RobotUpload({ stack, robot }: { stack: Stack; robot: RobotState 
   const [pkgs, setPkgs] = useState<Pkg[]>([]);
   const [name, setName] = useState('');
   const [file, setFile] = useState<File | null>(null);
+  const [connection, setConnection] = useState<Connection>('servo');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [result, setResult] = useState<Result | null>(null);
@@ -85,7 +87,7 @@ export function RobotUpload({ stack, robot }: { stack: Stack; robot: RobotState 
     if (!NAME.test(n)) { setError(tr('the name must be 1-40 letters, digits, _ or -')); return; }
     setBusy(true); setError(''); setResult(null);
     try {
-      const r = await call<Result>('POST', `/${encodeURIComponent(n)}?kind=${stack}`, file);
+      const r = await call<Result>('POST', `/${encodeURIComponent(n)}?kind=${stack}&connection=${connection}`, file);
       setResult(r);
       if (r.saved) {
         await refresh();
@@ -121,7 +123,9 @@ export function RobotUpload({ stack, robot }: { stack: Stack; robot: RobotState 
         <ul className="pkg-list">
           {pkgs.map(p => (
             <li key={p.name}>
-              <span className="pkg-name">{p.name}</span>
+              <span className="pkg-name">{p.name}
+                {p.connection === 'driver' && <span className="pkg-dim"> {tr('(its own ROS 2 driver)')}</span>}
+              </span>
               {st?.robot === p.source
                 ? <span className="pkg-dim">{tr('in use')}</span>
                 : <button disabled={robot?.busy} onClick={() => use(p.source)}>{tr('Use')}</button>}
@@ -136,6 +140,19 @@ export function RobotUpload({ stack, robot }: { stack: Stack; robot: RobotState 
         <input value={name} placeholder={file ? file.name.replace(/\.zip$/i, '') : 'my_robot'}
           onChange={e => setName(e.target.value.trim())} />
       </label>
+      <label className="servo-row">
+        {tr(stack === 'plan' ? 'What moves the arm' : 'What moves the base')}
+        <select value={connection} onChange={e => setConnection(e.target.value as Connection)}>
+          <option value="servo">{tr(stack === 'plan' ? 'Servos on the ESP32' : 'Wheels on the ESP32')}</option>
+          <option value="driver">{tr(stack === 'plan' ? 'The arm\'s own ROS 2 driver' : 'The base\'s own ROS 2 driver')}</option>
+        </select>
+      </label>
+      {stack === 'nav' && connection === 'driver' && (
+        <p className="pkg-dim">{tr('Start the driver yourself, on the same ROS 2 network. It takes /robot/cmd_vel (not /cmd_vel) and publishes /odom, its tf and /scan.')}</p>
+      )}
+      {stack === 'plan' && connection === 'driver' && (
+        <p className="pkg-dim">{tr('Start the driver yourself, on the same ROS 2 network. It takes the actions in moveit_controllers.yaml and publishes /joint_states.')}</p>
+      )}
       <input type="file" accept=".zip,application/zip" onChange={e => { setFile(e.target.files?.[0] ?? null); setResult(null); }} />
       <div className="nav-row">
         <button className="primary" disabled={!file || busy} onClick={upload}>

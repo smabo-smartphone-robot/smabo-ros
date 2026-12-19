@@ -148,6 +148,13 @@ export function parseSrdf(xml: string, urdf: UrdfModel): SrdfModel {
   return { groups, states };
 }
 
+/** Whether the SRDF is this URDF's: after a change of model the new URDF comes first, and
+ *  move_group's old SRDF is still there for a moment. */
+export const srdfFits = (sem: SrdfModel, urdf: UrdfModel): boolean => {
+  const joints = new Set(urdf.joints.map(j => j.name));
+  return sem.groups.every(g => (!g.tip || urdf.links.has(g.tip)) && g.joints.every(j => joints.has(j)));
+};
+
 // ── fetching over rosbridge ───────────────────────────────────
 
 interface GetFileRes { success: boolean; message: string; data: string | number[] }

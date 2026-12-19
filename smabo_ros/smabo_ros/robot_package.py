@@ -17,12 +17,14 @@ package is saved only when nothing is missing or broken.
 
 Saved in ~/smabo-robot (robot_config.user_dir): the files in ``<name>/``, and
 ``<name>.yaml``, the robot model the screen chooses ({package: {kind, files, meshes}};
-robot_config reads it). Pure Python (xacro is run as a program when a URDF is one).
+robot_config reads it; ``connection: driver`` is added for an arm or a base with its
+own ROS 2 driver). Pure Python (xacro is run as a program when a URDF is one).
 """
 
 from __future__ import annotations
 
 import io
+import math
 import os
 import posixpath
 import re
@@ -34,6 +36,12 @@ import zipfile
 import yaml
 
 KINDS = ("plan", "nav")
+# what moves a package's arm or base: the ESP32 (plan: through smabo's servo bridge,
+# /servo/command), or its own ROS 2 driver, which serves the controllers' actions itself
+# (plan) or takes /robot/cmd_vel and publishes /odom (nav)
+CONNECTIONS = ("servo", "driver")
+ACTION_TYPES = {"servo": ("FollowJointTrajectory",),
+                "driver": ("FollowJointTrajectory", "GripperCommand")}
 NAME = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
 PACKAGE_FILE_HEADER = ("# made by smabo-ros's control screen (an uploaded robot package);"
                        " upload it again to change it\n")
@@ -208,6 +216,7 @@ def urdf_info(text: str) -> dict:
             "child": (j.find("child").get("link") if j.find("child") is not None else None),
             "lower": float(lim.get("lower", 0)) if lim is not None else None,
             "upper": float(lim.get("upper", 0)) if lim is not None else None,
+            "velocity": float(lim.get("velocity", 0)) if lim is not None else None,
         }
     meshes = sorted({m.get("filename") for m in root.iter("mesh") if m.get("filename")})
     return {"links": links, "joints": joints, "meshes": meshes}
@@ -282,12 +291,14 @@ def _lua_string(text: str, key: str) -> str | None:
     return m.group(1) if m else None
 
 
-def check(kind: str, files: dict[str, bytes], workdir: str | None = None) -> dict:
+def check(kind: str, files: dict[str, bytes], workdir: str | None = None,
+          connection: str = "servo") -> dict:
     """What the upload has for ``kind`` and whether it fits together:
     {kind, ok, items: [{role, label, required, files, ok}], errors, warnings, meshes}.
     ``workdir``: a folder with the files written out (needed for a .xacro URDF)."""
     if kind not in KINDS:
         raise PackageError(f"kind must be one of {', '.join(KINDS)}")
+    check_connection(connection)
     roles = find_roles(files)
     errors: list[str] = []
     warnings: list[str] = []
@@ -317,14 +328,14 @@ def check(kind: str, files: dict[str, bytes], workdir: str | None = None) -> dic
               "files": chosen, "meshes": {}}
     if "urdf" in chosen:
         try:
-            _check_contents(kind, files, chosen, workdir, result)
+            _check_contents(kind, files, chosen, workdir, result, connection)
         except PackageError as e:
             errors.append(str(e))
     result["ok"] = not errors
     return result
 
 
-def _check_contents(kind, files, chosen, workdir, result) -> None:
+def _check_contents(kind, files, chosen, workdir, result, connection) -> None:
     errors, warnings = result["errors"], result["warnings"]
     urdf_rel = chosen["urdf"]
     if urdf_rel.lower().endswith(".xacro"):
@@ -368,9 +379,11 @@ def _check_contents(kind, files, chosen, workdir, result) -> None:
             if not ctrls:
                 errors.append("moveit_controllers.yaml has no controller (controller_names)")
             for c in ctrls:
-                if c["type"] != "FollowJointTrajectory":
-                    errors.append(f"controller {c['name']}: type must be FollowJointTrajectory"
-                                  f" (smabo's servo bridge serves only that), not {c['type'] or 'none'}")
+                if c["type"] not in ACTION_TYPES[connection]:
+                    errors.append(f"controller {c['name']}: type must be "
+                                  + " or ".join(ACTION_TYPES[connection])
+                                  + (" (smabo's servo bridge serves only that)" if connection == "servo" else "")
+                                  + f", not {c['type'] or 'none'}")
                 for j in c["joints"]:
                     if j not in move:
                         errors.append(f"controller {c['name']}: no movable joint {j} in the URDF")
@@ -381,7 +394,7 @@ def _check_contents(kind, files, chosen, workdir, result) -> None:
     else:
         if BASE_FRAME not in links:
             errors.append(f"the URDF needs the link {BASE_FRAME} (smabo's odometry moves it)")
-        if LASER_FRAME not in links:
+        if LASER_FRAME not in links and connection == "servo":
             warnings.append(f"the URDF has no link {LASER_FRAME}: the ESP32's lidar sends /scan"
                             f" in {LASER_FRAME} (its lidar.frame_id)")
         if "nav2_params" in chosen:
@@ -434,7 +447,8 @@ def read_model(user: str, name: str) -> dict | None:
     return doc.get("package") if isinstance(doc, dict) and isinstance(doc.get("package"), dict) else None
 
 
-def upload(user: str, name: str, kind: str, data: bytes, reserved: set[str] = frozenset()) -> dict:
+def upload(user: str, name: str, kind: str, data: bytes, reserved: set[str] = frozenset(),
+           connection: str = "servo") -> dict:
     """Check a zip for ``kind``; save it as ``name`` when it is complete. The check's
     result with ``saved`` (and ``skipped``: files left out)."""
     check_name(name, reserved)
@@ -452,7 +466,7 @@ def upload(user: str, name: str, kind: str, data: bytes, reserved: set[str] = fr
     os.makedirs(user, exist_ok=True)
     try:
         write_files(tmp, files)
-        result = check(kind, files, tmp)
+        result = check(kind, files, tmp, connection)
         result["skipped"] = skipped
         result["saved"] = False
         if not result["ok"]:
@@ -465,6 +479,8 @@ def upload(user: str, name: str, kind: str, data: bytes, reserved: set[str] = fr
         os.replace(tmp, folder)
         shutil.rmtree(old, ignore_errors=True)
         doc = {"package": {"kind": kind, "files": result["files"], "meshes": result["meshes"]}}
+        if connection != "servo":
+            doc["package"]["connection"] = connection
         with open(model_path(user, name) + ".new", "w", encoding="utf-8") as f:
             f.write(PACKAGE_FILE_HEADER)
             yaml.safe_dump(doc, f, sort_keys=False, allow_unicode=True)
@@ -485,7 +501,7 @@ def list_packages(user: str) -> list[dict]:
         pkg = read_model(user, n)
         if pkg is not None and os.path.isdir(os.path.join(user, n)):
             out.append({"name": n, "kind": pkg.get("kind"), "files": pkg.get("files", {}),
-                        "source": model_path(user, n)})
+                        "connection": pkg.get("connection", "servo"), "source": model_path(user, n)})
     return out
 
 
@@ -510,7 +526,14 @@ def parse(doc: object) -> dict:
     for rel in [*files.values(), *meshes.values()]:
         if not isinstance(rel, str) or clean_path(rel) != rel:
             raise PackageError(f"package: bad file path {rel!r}")
-    return {"kind": doc["kind"], "files": dict(files), "meshes": dict(meshes)}
+    return {"kind": doc["kind"], "files": dict(files), "meshes": dict(meshes),
+            "connection": check_connection(doc.get("connection", "servo"))}
+
+
+def check_connection(connection: object) -> str:
+    if connection not in CONNECTIONS:
+        raise PackageError(f"connection must be one of {', '.join(CONNECTIONS)}, not {connection!r}")
+    return connection
 
 
 def path_of(pkg: dict, role: str) -> str | None:
@@ -551,11 +574,14 @@ def default_ompl(smabo_ompl: dict) -> dict:
             if not (isinstance(v, dict) and "planner_configs" in v and k != "planner_configs")}
 
 
+def _read_srdf(pkg: dict) -> str:
+    with open(path_of(pkg, "srdf"), encoding="utf-8") as f:
+        return f.read()
+
+
 def moveit_params(pkg: dict, name: str, smabo_ompl: dict) -> dict:
     """move_group's parameters for a plan package (the same keys MoveItConfigsBuilder makes)."""
-    srdf_path = path_of(pkg, "srdf")
-    with open(srdf_path, encoding="utf-8") as f:
-        srdf = f.read()
+    srdf = _read_srdf(pkg)
     ompl = _load(path_of(pkg, "ompl")) if pkg["files"].get("ompl") else default_ompl(smabo_ompl)
     limits = _load(path_of(pkg, "joint_limits")) or {}
     ctrl = _load(path_of(pkg, "controllers")) or {}
@@ -583,25 +609,33 @@ def moveit_params(pkg: dict, name: str, smabo_ompl: dict) -> dict:
     return params
 
 
-def check_servos(joints: dict[str, tuple[float | None, float | None]], esp32_cfg: dict) -> list[str]:
-    """Warnings for the joints MoveIt moves against the ESP32's servos.joints
-    (min_angle / max_angle in degrees; the URDF's limits in radians)."""
-    servos = ((esp32_cfg or {}).get("servos") or {}).get("joints") or {}
+def action_names(pkg: dict) -> list[str]:
+    """The actions MoveIt sends the plan package's trajectories to, one per controller."""
+    return [f"{c['name']}/{c['action_ns']}" for c in controllers(pkg)]
+
+
+def check_joints(joints: dict[str, tuple[float | None, float | None]], listed: list[dict]) -> list[str]:
+    """Warnings for the joints MoveIt moves against the robot's joints (/joints from
+    smabo-app; both in rad, or m for a joint that slides)."""
+    robot = {j.get("name"): j for j in listed if isinstance(j, dict)}
     out = []
-    for j, (lo, hi) in joints.items():
-        s = servos.get(j)
-        if not isinstance(s, dict):
-            out.append(f"no servo {j} in the ESP32's settings (servos.joints)")
+    for name, (lo, hi) in joints.items():
+        j = robot.get(name)
+        if j is None:
+            out.append(f"the robot has no joint {name} (the ESP32's servos: add it to servos.joints"
+                       " in its settings)")
+            continue
+        try:
+            jlo, jhi = float(j["min"]), float(j["max"])
+        except (KeyError, TypeError, ValueError):
             continue
         if lo is None or hi is None:
             continue
-        try:
-            slo, shi = float(s.get("min_angle")), float(s.get("max_angle"))
-        except (TypeError, ValueError):
-            continue
-        ulo, uhi = round(lo * 180 / 3.141592653589793), round(hi * 180 / 3.141592653589793)
-        if abs(ulo - slo) > 1 or abs(uhi - shi) > 1:
-            out.append(f"{j}: the URDF's range {ulo}..{uhi}° is not the servo's {slo:g}..{shi:g}°")
+        scale, unit = (1000, " mm") if j.get("type") == "prismatic" else (180 / math.pi, "°")
+        want, have = (round(lo * scale), round(hi * scale)), (round(jlo * scale), round(jhi * scale))
+        if abs(want[0] - have[0]) > 1 or abs(want[1] - have[1]) > 1:
+            out.append(f"{name}: the URDF's range {want[0]}..{want[1]}{unit} is not the robot's"
+                       f" {have[0]}..{have[1]}{unit}")
     return out
 
 
@@ -614,3 +648,101 @@ def plan_joint_ranges(pkg: dict, name: str) -> dict:
             d = info["joints"].get(j) or {}
             out[j] = (d.get("lower"), d.get("upper"))
     return out
+
+
+def arm_shapes(urdf: str, srdf: str) -> list[dict]:
+    """The `arms` of /joints: per end effector of the SRDF, the joints from the URDF's
+    root to the tip and the gripper's open and closed positions (from its group states,
+    whose names say open / close). What cannot be told is left out."""
+    robot, sem = ET.fromstring(urdf), ET.fromstring(srdf)
+    by_child = {j.find("child").get("link"): j for j in robot.findall("joint")
+                if j.find("child") is not None and j.find("parent") is not None}
+    moves = set(movable(urdf_info(urdf)))
+    groups = _srdf_info(srdf)["groups"]
+
+    def nums(el, key: str, default: str) -> list[float]:
+        return [float(v) for v in ((el.get(key) if el is not None else None) or default).split()]
+
+    out = []
+    for e in sem.findall("end_effector"):
+        chains = (groups.get(e.get("parent_group")) or {}).get("chains") or []
+        link = chains[0][1] if chains else e.get("parent_link")
+        steps: list[dict] = []
+        while link in by_child and len(steps) < 100:
+            j = by_child[link]
+            o = j.find("origin")
+            step = {"xyz": nums(o, "xyz", "0 0 0"), "rpy": nums(o, "rpy", "0 0 0")}
+            if j.get("name") in moves:
+                step |= {"joint": j.get("name"), "axis": nums(j.find("axis"), "xyz", "1 0 0")}
+            steps.insert(0, step)
+            link = j.find("parent").get("link")
+        if not any("joint" in s for s in steps):
+            continue
+        arm = {"name": e.get("parent_group") or e.get("name"), "steps": steps}
+        at: dict[str, dict[str, float]] = {}
+        for st in sem.findall("group_state"):
+            kind = next((k for k in ("open", "clos") if k in st.get("name", "").lower()), None)
+            if st.get("group") == e.get("group") and kind:
+                at.setdefault(kind, {x.get("name"): float(x.get("value").split()[0]) for x in st.findall("joint")})
+        # one joint opens it; the others follow it (mimic) or there is no telling
+        both = [n for n in at.get("open", {}) if n in at.get("clos", {}) and n in moves]
+        if len(both) == 1:
+            arm["gripper"] = {"joint": both[0], "open": at["open"][both[0]], "closed": at["clos"][both[0]]}
+        out.append(arm)
+    return out
+
+
+def driver_arm(pkg: dict, name: str) -> dict:
+    """What smabo-app's server is told of an arm with its own driver: its joints as in
+    /joints, and the actions that move them."""
+    urdf = build_urdf(pkg, name)
+    info = urdf_info(urdf)
+    joints, ctrls = [], []
+    for c in controllers(pkg):
+        ctrls.append({"action": f"{c['name']}/{c['action_ns']}", "type": c["type"], "joints": c["joints"]})
+        for n in c["joints"]:
+            d = info["joints"].get(n) or {}
+            lo, hi = d.get("lower"), d.get("upper")
+            if d.get("type") == "continuous" or lo is None or hi is None:
+                lo, hi = -math.pi, math.pi
+            joints.append({"name": n, "type": "prismatic" if d.get("type") == "prismatic" else "revolute",
+                           "min": lo, "max": hi, "enabled": True, "reads_position": True,
+                           **({"max_speed": d["velocity"]} if d.get("velocity") else {})})
+    out = {"joints": joints, "controllers": ctrls}
+    try:
+        out["arms"] = arm_shapes(urdf, _read_srdf(pkg))
+    except (ET.ParseError, PackageError, OSError, ValueError, AttributeError):
+        pass   # the joints can be moved one by one all the same
+    return out
+
+
+# the controllers' names for their top speed: DWB, Regulated Pure Pursuit, MPPI
+_LINEAR = ("max_vel_x", "desired_linear_vel", "vx_max")
+_ANGULAR = ("max_vel_theta", "wz_max")
+
+
+def nav_speeds(params_path: str) -> tuple[float | None, float | None]:
+    """How fast Nav2 may drive with these parameters (m/s, rad/s; None: not said)."""
+    found: dict[str, list[float]] = {"linear": [], "angular": []}
+    num = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool)  # noqa: E731
+
+    def walk(d: dict) -> None:
+        for k, v in d.items():
+            if isinstance(v, dict):
+                walk(v)
+            elif num(v) and k in _LINEAR:
+                found["linear"].append(float(v))
+            elif num(v) and k in _ANGULAR:
+                found["angular"].append(float(v))
+
+    top = None
+    for node, p in _params(_load(params_path)):
+        if node == "controller_server":
+            walk(p)
+        elif node == "velocity_smoother":
+            top = p.get("max_velocity")   # [x, y, theta]: the last word on the speed
+    linear, angular = (max(found[k]) if found[k] else None for k in ("linear", "angular"))
+    if isinstance(top, list) and len(top) == 3 and all(map(num, top)):
+        linear = float(top[0]) if linear is None else min(linear, float(top[0]))
+        angular = float(top[2]) if angular is None else min(angular, float(top[2]))
+    return linear, angular

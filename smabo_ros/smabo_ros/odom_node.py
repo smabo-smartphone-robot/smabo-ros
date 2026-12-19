@@ -7,8 +7,8 @@ Where the odometry comes from (parameter ``source``, bringup ``odom_source``):
                  into ROS as ``server/odom``, stamped with the phone's clock; this
                  node republishes it on ``odom`` stamped with ROS time.
   ros            this node integrates ``wheel_vel`` itself (odometry_core, the same
-                 integration), with the wheel geometry from the ESP32's config
-                 (``esp32/config``). For when smabo-app does not compute the
+                 integration), with the wheel geometry the server tells
+                 (``base``). For when smabo-app does not compute the
                  odometry or does not send it outside: like image processing, the
                  phone sends the raw data (its "Wheel speeds (/wheel_vel)") instead.
 
@@ -22,6 +22,7 @@ import rclpy
 from geometry_msgs.msg import Quaternion, TransformStamped
 from nav_msgs.msg import Odometry
 from rclpy.node import Node
+from rclpy.qos import DurabilityPolicy, QoSProfile
 from std_msgs.msg import String
 from tf2_ros import TransformBroadcaster
 
@@ -67,13 +68,13 @@ def odometry_msg(r: dict) -> Odometry:
     return odom
 
 
-def esp32_config(text: str) -> dict | None:
-    """The ESP32's config snapshot (JSON in a std_msgs/String), or None."""
+def base_info(text: str) -> dict | None:
+    """What the server tells of the base (/base: JSON in a std_msgs/String), or None."""
     try:
-        cfg = json.loads(text)
+        base = json.loads(text)
     except (TypeError, ValueError):
         return None
-    return cfg if isinstance(cfg, dict) else None
+    return base if isinstance(base, dict) else None
 
 
 class OdomNode(Node):
@@ -84,7 +85,7 @@ class OdomNode(Node):
         self.declare_parameter("publish_tf", True)
         self.declare_parameter("input_topic", "server/odom")      # source:=app
         self.declare_parameter("wheel_topic", "wheel_vel")        # source:=ros
-        self.declare_parameter("config_topic", "esp32/config")    # source:=ros
+        self.declare_parameter("base_topic", "base")              # source:=ros
         self.declare_parameter("output_topic", "odom")
         val = lambda name: self.get_parameter(name).value  # noqa: E731
 
@@ -99,7 +100,9 @@ class OdomNode(Node):
         else:
             self._core = OdometryCore()
             self.create_subscription(WheelVel, val("wheel_topic"), self._on_wheel, 10)
-            self.create_subscription(String, val("config_topic"), self._on_config, 10)
+            # kept by the bridge (latched): it comes even when this node starts later
+            latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
+            self.create_subscription(String, val("base_topic"), self._on_base, latched)
         where = "smabo-app" if source == "app" else "wheel_vel, computed here"
         self.get_logger().info(f"smabo-ros odom node started (odometry from {where})")
 
@@ -112,10 +115,10 @@ class OdomNode(Node):
     def _on_odom(self, msg: Odometry) -> None:
         self._send(msg)
 
-    def _on_config(self, msg: String) -> None:
-        cfg = esp32_config(msg.data)
-        if cfg:
-            self._core.update_config(cfg)
+    def _on_base(self, msg: String) -> None:
+        base = base_info(msg.data)
+        if base:
+            self._core.update_base(base)
 
     def _on_wheel(self, msg: WheelVel) -> None:
         r = self._core.integrate(msg.left, msg.right, msg.dt)
