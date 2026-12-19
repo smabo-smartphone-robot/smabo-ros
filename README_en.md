@@ -2,6 +2,11 @@
 
 *English / [日本語](./README.md)*
 
+<p align="center">
+  <img src="docs/images/real.gif" alt="smabo driving itself on a map, and its arm following a plan" width="880"><br>
+  <b>It drives itself on the map it made (Nav2) and moves its arm as planned (MoveIt 2)</b>
+</p>
+
 > **smabo** is a palm-sized smartphone robot: your phone becomes its face and sensors, and it snaps together like blocks without tools.
 > This repository is the ROS 2 runtime (Nav2, MoveIt 2). How to use it: [build guide](https://smabo-smartphone-robot.github.io/en/guides/smabo-ros/). Other repositories: [smabo-smartphone-robot](https://github.com/smabo-smartphone-robot).
 

@@ -2,6 +2,11 @@
 
 *[English](./README_en.md) / 日本語*
 
+<p align="center">
+  <img src="docs/images/real.gif" alt="地図を使って自分で走る smabo と、計画どおりに動くアーム" width="880"><br>
+  <b>地図を作って自分で走り（Nav2）、計画した動きでアームを動かす（MoveIt 2）</b>
+</p>
+
 > **smabo（スマボ）** は、手のひらサイズのスマホロボット（スマートフォンロボット）です。手持ちのスマホが顔とセンサーになり、工具なしでブロックのように組み立てられます。
 > このリポジトリは smabo の ROS 2 版（Nav2・MoveIt 2）です。使い方は [製作ガイド](https://smabo-smartphone-robot.github.io/guides/smabo-ros/)、ほかのリポジトリは [smabo-smartphone-robot](https://github.com/smabo-smartphone-robot) を見てください。
 >
