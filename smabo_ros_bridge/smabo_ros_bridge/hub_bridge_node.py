@@ -158,7 +158,7 @@ class HubBridge(Node):
             self._connected = True
             self._connected_pub.publish(Bool(data=True))
             if self._tools.any:            # the hub forgot them when we left
-                self._send(routing.publish_frame("/tools", {"data": self._tools.merged()}))
+                self._tell_tools()
             while True:
                 text = await self._ws.read_message()
                 if text is None:
@@ -212,7 +212,11 @@ class HubBridge(Node):
         if not self._tools.put(source, data):
             self.get_logger().warning(f"{source}: data is not a JSON array of tools; ignored")
             return
-        self._send(routing.publish_frame("/tools", {"data": self._tools.merged()}))
+        self._tell_tools()
+
+    def _tell_tools(self) -> None:
+        if self._send(routing.publish_frame("/tools", {"data": self._tools.merged()})):
+            self._tools.sent()
 
     def _to_hub(self, topic: str, ros_msg) -> None:
         if topic == "/tools":

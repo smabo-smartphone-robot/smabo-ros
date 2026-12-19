@@ -2,8 +2,8 @@
 // (navigate on a saved map with AMCL). Both run in smabo-ros's nav container, which
 // runs Nav2 once it is started (Start Nav2); nav_manager there switches
 // between SLAM and AMCL without restarting Nav2:
-//   /web/nav/command (std_msgs/String, JSON) → {"op": "mapping" | "save" | "navigate" | "stop", "name"?}
-//   /nav/state       (std_msgs/String, JSON) ← {mode, map, maps, busy, message, maps_dir}
+//   /web/nav/command (std_msgs/String, JSON) → {"op": "mapping" | "save" | "navigate" | "stop", "name"?, "id"?}
+//   /nav/state       (std_msgs/String, JSON) ← {mode, map, maps, busy, message, maps_dir, result}
 import { useEffect, useRef, useState } from 'react';
 import { rosClient } from '../../ros/ros';
 import type { ConnStatus } from '../../ws/types';
@@ -21,6 +21,8 @@ export interface NavManagerState {
   maps_dir: string;
   /** the saved maps, newest first */
   maps?: SavedMap[];
+  /** what became of the last command that had an id */
+  result?: { id: string; status: 'accepted' | 'succeeded' | 'aborted' | 'rejected'; reason?: string } | null;
 }
 
 /** nav_manager's state while the nav container runs (its last /nav/state stays
@@ -151,14 +153,17 @@ function ToggleButton({ p, want, label, onStart, startOk = true, title, warning 
   );
 }
 
-/** Where a "save, then stop" stands, from nav_manager's state: it is busy while
- *  saving and sets map to the name once map_saver has written the file. Only a state
- *  after the busy one counts (an older one may name a map saved earlier). */
-export function saveOutcome(nm: NavManagerState | null, name: string, sawBusy: boolean): 'done' | 'failed' | 'waiting' {
+/** Where the command sent with `id` (a "save, then stop") stands: another screen's
+ *  commands, and an older state, say nothing about it. */
+export function saveOutcome(nm: NavManagerState | null, id: string): 'done' | 'failed' | 'waiting' {
   if (!nm) return 'failed';
-  if (nm.busy || !sawBusy) return 'waiting';
-  return nm.map === name && nm.message.startsWith('saved map') ? 'done' : 'failed';
+  if (nm.result?.id !== id || nm.result.status === 'accepted') return 'waiting';
+  return nm.result.status === 'succeeded' ? 'done' : 'failed';
 }
+
+let sent = 0;
+/** an id no other command has (crypto.randomUUID needs https) */
+const newId = () => `web-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}-${++sent}`;
 
 export function SlamPanel(p: PanelProps) {
   const { nm } = p;
@@ -170,12 +175,13 @@ export function SlamPanel(p: PanelProps) {
   const start = () => sendNav({ op: 'mapping' });
 
   // Save, then stop SLAM once the map is written (kept running when saving failed)
-  const pending = useRef<{ name: string; sawBusy: boolean } | null>(null);
+  const pending = useRef<string | null>(null);   // the save's id
   const [saving, setSaving] = useState(false);
   const save = () => {
-    pending.current = { name, sawBusy: false };
+    const id = newId();
+    pending.current = id;
     setSaving(true);
-    sendNav({ op: 'save', name });
+    sendNav({ op: 'save', name, id });
   };
   useEffect(() => {
     if (!saving) return;
@@ -184,10 +190,8 @@ export function SlamPanel(p: PanelProps) {
     return () => clearTimeout(t);
   }, [saving]);
   useEffect(() => {
-    const w = pending.current;
-    if (!w) return;
-    if (nm?.busy) w.sawBusy = true;
-    const out = saveOutcome(nm, w.name, w.sawBusy);
+    if (!pending.current) return;
+    const out = saveOutcome(nm, pending.current);
     if (out === 'waiting') return;
     pending.current = null;
     setSaving(false);

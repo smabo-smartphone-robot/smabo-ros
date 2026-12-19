@@ -192,9 +192,9 @@ def merge(cfgs: list[dict], fallback: dict) -> dict:
             "hand": any(c["hand"] for c in cfgs)}
 
 
-def build_urdf(cfg: dict) -> str:
-    """The URDF of smabo.urdf.xacro for this configuration, or an uploaded package's
-    (RuntimeError when xacro fails)."""
+def build_urdf(cfg: dict, lim: dict | None = None) -> str:
+    """The URDF of smabo.urdf.xacro for this configuration with the robot's joint limits
+    (robot_limits), or an uploaded package's as it is (RuntimeError when xacro fails)."""
     if "package" in cfg:
         from . import robot_package
         try:
@@ -208,4 +208,5 @@ def build_urdf(cfg: dict) -> str:
     r = subprocess.run(["xacro", path, *args], capture_output=True, text=True, timeout=60)
     if r.returncode != 0:
         raise RuntimeError(f"xacro failed: {(r.stderr or r.stdout).strip()[-200:]}")
-    return r.stdout
+    from . import robot_limits
+    return robot_limits.fit_urdf(r.stdout, lim or {})

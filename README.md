@@ -94,7 +94,7 @@ flowchart TB
   自分で ROS 2 のノードを書いて画像や音声を扱うための経路として、次の 2 つを残しています。
   - カメラ: `webrtc_camera_node` が `/camera/image_raw`（`sensor_msgs/Image`）を出します。
   - 音声: smabo-app の設定（音声）「外部に送信するデータ」で「音声データ」を選ぶと、話した言葉を録音して
-    `/speech/audio`（`smabo_interfaces/SpeechAudio`、WAV）で送ります（そのときスマホでは文字にしません）。
+    `/speech/audio`（`smabo_interfaces/SpeechAudio`、WAV）で送ります（スマホで音声認識をするときは、Android 13 以上だけです）。
 
 > **カメラ映像は WebSocket を通しません。** smabo-app と `webrtc_camera_node` が WebRTC で直接つながり、
 > フレームを `sensor_msgs/Image`（`/camera/image_raw`）として DDS に流します。シグナリング
@@ -273,8 +273,9 @@ ros2 launch smabo_ros camera.launch.py           # カメラ（/camera/image_raw
 
 #### 音声認識のノードを作る
 
-smabo-web の LLM の設定で、音声認識を「機能拡張に送る」にすると、話した言葉の録音が `/speech/audio` に `id` 付きで届きます。
-文字にして、**同じ `id` を付けて** `/speech/recognized` に publish すると、LLM に渡ります（60 秒以内の 1 回だけ）。
+smabo-web の「設定」タブの「スマホ (smabo-app)」→「音声」で、音声認識をする場所を「機能拡張に送る」にすると、話した言葉の録音が `/speech/audio` に `id` 付きで届きます。
+文字にして、**同じ `id` を付けて** `/speech/recognized` に publish すると、smabo-web に表示され、LLM がオンなら LLM にも渡ります（60 秒以内の 1 回だけ）。
+LLM がオフでも使えます。LLM にはサーバーが渡すので、`/llm/input` に送り直さないでください。
 
 ```python
 from smabo_interfaces.msg import SpeechAudio, SpeechText
@@ -287,8 +288,8 @@ pub = node.create_publisher(SpeechText, "/speech/recognized", 10)
 node.create_subscription(SpeechAudio, "/speech/audio", heard, 10)
 ```
 
-- 失敗したときは `error` に理由を入れて返すと、smabo が話して知らせます
-- `id` が空の録音は、知らせるだけのものです（LLM は返事を待っていません）
+- 失敗したときは `error` に理由を入れて返すと、smabo-web に表示し、LLM がオンなら smabo も話して知らせます
+- `id` が空の録音は、知らせるだけのものです（サーバーは返事を待っていません）
 - 音声認識をするノードは、smabo-ros にはまだ入っていません
 
 `webrtc_camera_node` の `capture_fps`（既定 30、1〜30）で、`/camera/image_raw` に出す頻度を変えられます
@@ -325,9 +326,9 @@ smabo-app の LLM（と、その MCP サーバーを使うアプリ）に、`llm
 
 smabo-app 自身のツール（`say`・`move`・`move_arm` など）は、[smabo-app の README](https://github.com/smabo-smartphone-robot/smabo-app#readme) の「LLM と MCP」にあります。
 
-- 動かすツールは、smabo-web の LLM の設定で「ロボットを動かす」をオンにしている間だけ呼ばれます
+- 動かすツールは、smabo-web の「LLM・MCP に許可すること」で「ロボットを動かす」をオンにしている間だけ呼ばれます
 - 「止まって」と言う、ブラウザから操作する、smabo-app との接続が切れる、のどれでも Nav2・MoveIt2 の動きを取り消します
-- 自分のノードのツールは、`/tools`（`std_msgs/String`。MCP のツールの定義の JSON 配列）に送ると足せます。`hub_bridge` が `llm_tools` の分と合わせて smabo-app に送り、つなぎ直したときも送り直します。`/tool/call` を受けて `/tool/result` に返し、`/tool/cancel` が来たら止めてください
+- 自分のノードのツールは、`/tools`（`std_msgs/String`。MCP のツールの定義の JSON 配列。`{"id", "tools": […]}` の形で送ると、結果の `/tools/status` に同じ `id` が付く）に送ると足せます。`hub_bridge` が `llm_tools` の分と合わせて smabo-app に送り、つなぎ直したときも送り直します。`/tool/call` を受けて `/tool/result` に返し、`/tool/cancel` が来たら止めてください
 
 ## ロボットのモデルとコンテナ
 
@@ -360,10 +361,30 @@ robot_state_publisher の URDF は、動いている機能のモデルを合わ�
 両方動いていても計画できます。台車とアームを両方持つモデル（モバイルマニピュレータ）を作ったときは、両方の機能でそのモデルを
 選べば、1 つのモデルで両方が動きます。機能が動いている間にモデルを変えると、その機能は新しいモデルで起動し直します。
 
+**ロボットの速さ・大きさ・関節の範囲**は、smabo-web の「設定」タブ（ESP32 の設定）に書いた値を使うので、smabo-ros に書き直す必要はありません。
+smabo-app が `/base`・`/joints` で知らせる値を、機能を開始するときに取り込みます（`smabo_ros/robot_limits.py`）。
+
+| 使う所 | 取り込むもの |
+|---|---|
+| Nav2 | 速さは `nav2_params.yaml` の値とロボットの上限の遅いほう。本体が `robot_radius` より大きければ、本体に合わせて広げる |
+| URDF・MoveIt2 | 関節の範囲はロボットの値。速さは `joint_limits.yaml`・URDF の値とロボットの上限の遅いほう |
+
+- ロボットがつながっていないときは、ファイルの値をそのまま使います（最初の開始だけ、値が届くのを 5 秒まで待ちます）。
+- 動いている間にロボットの設定を変えたときは、止めずに警告を出します。停止して開始し直すと、新しい値になります。
+- アップロードしたパッケージには使いません（下の警告だけ）。URDF の車輪の位置はメッシュに合わせた表示用なので、変わりません。
+
 | トピック | 型 | 内容 |
 |---|---|---|
-| `/robot/command` | `std_msgs/String`（JSON） | `{"op": "start", "stack": "nav"}`・`{"op": "stop", "stack": "nav"}`（その機能だけを開始・停止）・`{"op": "assign", "stack": "plan", "robot": "arm"}`（その機能で使うモデル）・`{"op": "reload", "stack": "plan"}`（モデルのファイルを読み直す。動いていれば起動し直す） |
-| `/robot/state` | `std_msgs/String`（JSON, transient local, 1 秒ごと） | `{robot, model, robots, stacks: {nav: {robot, enabled, available, running, warnings, rev}, plan: {…}}, busy, message, error}`。`robot`・`model` は URDF のモデル（合わせたもの）。`stacks.*.robot` はその機能で使うモデル、`enabled` は開始されているか、`available` はそのコンテナの `stack_runner` が動いているか、`running` は `bt_navigator`（nav）・`move_group`（plan）が動いているか、`warnings` は画面に出す警告、`rev` は reload の回数 |
+| `/robot/command` | `std_msgs/String`（JSON） | `{"op": "start", "stack": "nav"}`・`{"op": "stop", "stack": "nav"}`（その機能だけを開始・停止）・`{"op": "assign", "stack": "plan", "robot": "arm"}`（その機能で使うモデル）・`{"op": "reload", "stack": "plan"}`（モデルのファイルを読み直す。動いていれば起動し直す）。どれにも `"id"`（使ったことのない文字列）を付けられ、結果は `/robot/state` の `result` に出る |
+| `/robot/state` | `std_msgs/String`（JSON, transient local, 1 秒ごと） | `{robot, model, robots, stacks: {nav: {robot, enabled, available, running, warnings, rev}, plan: {…}}, limits, busy, message, error, result}`。`robot`・`model` は URDF のモデル（合わせたもの）。`stacks.*.robot` はその機能で使うモデル、`enabled` は開始されているか、`available` はそのコンテナの `stack_runner` が動いているか、`running` は `bt_navigator`（nav）・`move_group`（plan）が動いているか、`warnings` は画面に出す警告、`rev` は reload の回数、`result` は `id` を付けた最後の指令の結果（下の「指令の結果」） |
+
+#### 指令の結果
+
+`/robot/command` と `/nav/command` に `id` を付けると、その指令がどうなったかが、状態のトピックの `result`（`{"id", "status", "reason"?}`）に出ます。複数の画面やプログラムから指令を送っても、自分の指令の結果を見分けられます。
+
+- `status` は、`accepted`（実行中）のあとに `succeeded`（できた）か `aborted`（途中で失敗した）。実行しなかったときは `rejected`。理由は `reason`
+- `result` に残るのは、`id` を付けた最後の指令の分だけです。`id` のない指令は今までどおり動き、`result` は変わりません
+- `start` の `succeeded` は、開始を受け付けて URDF を切り替えたところまでです。使える状態になったかは `stacks.*.running` で見ます
 
 ### 自分のロボットのパッケージを使う
 
@@ -407,7 +428,7 @@ zip の中のファイルは、置き場所によらず、名前と中身で探�
   - 台車: 速さは `nav2_params.yaml` の上限に収めます。指令が 0.5 秒とぎれるか、smabo-app との通信が切れたら止めます
   - `move_arm`・`set_gripper` に使うアームの形は、URDF と SRDF（`end_effector` と、グリッパーの `open`・`close` の `group_state`）から作って smabo-app に知らせます
   - アーム: 範囲は URDF に収め、速さは URDF の上限と 60°/s（直動は 0.05 m/s）の遅いほうにします。通信が切れたら、動きを取り消します。MoveIt の計画は、smabo-app を通らず、ドライバーに直接届きます
-- `nav2_params.yaml` の速さの上限が、ロボットの上限（smabo-app の `/base`）より速いときは、ナビゲーションタブに警告が出ます（値は変えません）
+- パッケージの `nav2_params.yaml` の速さの上限が、ロボットの上限（smabo-app の `/base`）より速いときは、ナビゲーションタブに警告が出ます（値は変えません）
 - 同じ名前でアップロードし直すと置き換わります。その機能が動いていれば、新しいファイルで起動し直します。
 - パッケージの URDF はロボット全体なので、ほかのモデルと合わせられません。両方の機能が動いているときは、ナビゲーションのモデルの URDF が
   使われ、もう片方に警告が出ます。
@@ -443,8 +464,8 @@ smabo-ros の操作画面の Navigation タブから次の順に操作します�
 
 | トピック | 型 | 内容 |
 |---|---|---|
-| `/nav/command`（smabo-ros の操作画面が rosbridge に送る） | `std_msgs/String`（JSON） | `{"op": "mapping"}` / `{"op": "save", "name": "room_1"}` / `{"op": "navigate", "name": "room_1"}` / `{"op": "stop"}` |
-| `/nav/state` | `std_msgs/String`（JSON, transient local, 1 秒ごと） | `{mode, map, maps: [{name, saved, resolution}], busy, message, maps_dir}` |
+| `/nav/command`（smabo-ros の操作画面が rosbridge に送る） | `std_msgs/String`（JSON） | `{"op": "mapping"}` / `{"op": "save", "name": "room_1"}` / `{"op": "navigate", "name": "room_1"}` / `{"op": "stop"}`。どれにも `"id"` を付けられ、結果は `/nav/state` の `result` に出る |
+| `/nav/state` | `std_msgs/String`（JSON, transient local, 1 秒ごと） | `{mode, map, maps: [{name, saved, resolution}], busy, message, maps_dir, result}`。`result` は [指令の結果](#指令の結果) |
 
 地図名は英数字と `_ . -`（64 文字まで）。Docker では `docker-compose.yml` がホストの `~/smabo-maps` を
 `/opt/smabo_maps`（`SMABO_MAPS_DIR`）にマウントするので、コンテナを作り直しても地図は残ります。
