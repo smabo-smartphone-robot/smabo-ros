@@ -44,3 +44,12 @@ def test_a_reload_restarts_on_the_same_model():
     again = wanted(s, "plan")
     assert first != again
     assert launch_args("plan", again)[-1] == "robot:=/home/me/smabo-robot/my_arm.yaml"
+
+
+def test_the_robots_limits_go_to_the_launch_file():
+    lim = {"base": {"linear": 0.2}}
+    assert launch_args("nav", "mobile", lim)[-1] == 'limits:={"base": {"linear": 0.2}}'
+    assert launch_args("nav", "mobile", {}) == launch_args("nav", "mobile")
+    s = state()
+    s["limits"] = lim
+    assert wanted(s, "nav") == "mobile"          # new limits do not restart a running stack

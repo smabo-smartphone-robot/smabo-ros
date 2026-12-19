@@ -16,6 +16,8 @@ smabo-ros's control screen (its Navigation tab, /nav/command).
 
 Arguments:
   robot     the robot model (default: $SMABO_ROBOT, else base).
+  limits    what the connected robot can do (smabo_ros robot_limits, JSON; stack_runner
+            passes it): smabo's own nav2_params.yaml is kept within it. Empty: as it is.
   slam      (false) start in mapping mode (SLAM).
   slam_backend  (cartographer) SLAM for mapping mode: cartographer | slam_toolbox.
             slam_toolbox does not correct turning in place.
@@ -26,7 +28,9 @@ Arguments:
 """
 
 import os
+import tempfile
 
+import yaml
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, LogInfo, OpaqueFunction
@@ -34,13 +38,25 @@ from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import EnvironmentVariable, LaunchConfiguration
 from launch_ros.actions import Node
 
-from smabo_ros import robot_config, robot_package
+from smabo_ros import robot_config, robot_limits, robot_package
 
 
 def initial_mode(slam: str, map_: str) -> str:
     if slam.lower() in ("true", "1"):
         return "mapping"
     return "navigation" if map_ else "off"
+
+
+def fitted(nav2_params: str, limits: dict) -> str:
+    """The parameter file with the connected robot's speeds and size (robot_limits)."""
+    if not limits:
+        return nav2_params
+    with open(nav2_params, encoding="utf-8") as f:
+        params = robot_limits.fit_nav2(yaml.safe_load(f), limits)
+    path = os.path.join(tempfile.mkdtemp(prefix="smabo_nav_"), "nav2_params.yaml")
+    with open(path, "w", encoding="utf-8") as f:
+        yaml.safe_dump(params, f)
+    return path
 
 
 def _launch_setup(context):
@@ -61,6 +77,11 @@ def _launch_setup(context):
         slam_params = robot_package.path_of(pkg, "slam_toolbox") or ""
         slam_backend = "cartographer" if cartographer_config else "slam_toolbox"
         what = f"navigation (uploaded package; SLAM: {slam_backend})"
+    else:
+        limits = robot_limits.loads(LaunchConfiguration("limits").perform(context))
+        nav2_params = fitted(nav2_params, limits)
+        if limits:
+            what += f" within the robot's limits {limits.get('base')}"
     map_ = LaunchConfiguration("map").perform(context)
     return [
         LogInfo(msg=f"robot {cfg['name']}: {what}"),
@@ -90,6 +111,7 @@ def _launch_setup(context):
 def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument("robot", default_value=EnvironmentVariable("SMABO_ROBOT", default_value="")),
+        DeclareLaunchArgument("limits", default_value=""),
         DeclareLaunchArgument("slam", default_value="false"),
         DeclareLaunchArgument("map", default_value=EnvironmentVariable("SMABO_MAP", default_value="")),
         DeclareLaunchArgument("maps_dir", default_value=""),

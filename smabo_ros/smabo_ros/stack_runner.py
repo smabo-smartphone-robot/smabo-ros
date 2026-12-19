@@ -5,9 +5,11 @@ It watches /robot/state from core's robot_manager: while the stack is enabled
 (started from the screen) it runs
 
     ros2 launch smabo_bringup <stack>.launch.py robot:=<the model the stack uses>
+        limits:=<what the connected robot can do (robot_limits), when known>
 
 as a child process, and stops it when the stack is stopped. A different model
-restarts it (the URDF / SRDF and parameters are read when it starts). The other
+restarts it (the URDF / SRDF and parameters are read when it starts); new limits do
+not (it would stop a robot on its way): /robot/<stack>/limits says which are in use. The other
 stack is not touched, so either or both run. Without robot_manager (core not up
 yet) nothing starts.
 
@@ -31,7 +33,7 @@ from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile
 from std_msgs.msg import String
 
-from . import robot_config
+from . import robot_config, robot_limits
 from .child_process import start_group, stop_group
 
 
@@ -52,9 +54,10 @@ def wanted(state: dict, stack: str) -> str | None:
     return f"{st['robot']}{REV}{st['rev']}" if st.get("rev") else st["robot"]
 
 
-def launch_args(stack: str, source: str) -> list[str]:
+def launch_args(stack: str, source: str, limits: dict | None = None) -> list[str]:
     return ["ros2", "launch", "smabo_bringup", f"{stack}.launch.py",
-            f"robot:={source.split(REV)[0]}"]
+            f"robot:={source.split(REV)[0]}",
+            *([f"limits:={robot_limits.dumps(limits)}"] if limits else [])]
 
 
 def launch_env(environ: dict[str, str], first: bool) -> dict[str, str]:
@@ -63,6 +66,10 @@ def launch_env(environ: dict[str, str], first: bool) -> dict[str, str]:
     if not first:
         env.pop("SMABO_MAP", None)
     return env
+
+
+# how long the first start waits for the robot's limits (smabo-app's /base, /joints)
+LIMITS_WAIT_S = 5.0
 
 
 class StackRunner(Node):
@@ -74,12 +81,15 @@ class StackRunner(Node):
         self._restart_s = float(self.get_parameter("restart_s").value)
         self._want: str | None = None
         self._proc = None
+        self._limits: dict = {}            # the robot's, the part this stack uses
+        self._limits_by: float | None = None   # until when the first start waits for them
         self._running: str | None = None   # the model the child runs with
         self._retry_at = 0.0
         self._first = True
         self._wake = threading.Event()
         self._stop = False
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
+        self._limits_pub = self.create_publisher(String, f"robot/{self._stack}/limits", latched)
         self.create_subscription(String, "robot/state", self._on_state, latched)
         self._thread = threading.Thread(target=self._loop, daemon=True)
         self._thread.start()
@@ -101,6 +111,8 @@ class StackRunner(Node):
             state = json.loads(msg.data)
         except ValueError:
             return
+        if isinstance(state.get("limits"), dict):
+            self._limits = robot_limits.for_stack(state["limits"], self._stack)
         want = wanted(state, self._stack)
         if want == KEEP:
             return
@@ -125,10 +137,16 @@ class StackRunner(Node):
                 stop_group(proc)
                 self._proc, self._running = None, None
             if want and self._proc is None and time.monotonic() >= self._retry_at:
+                limits = self._limits
+                if self._limits_by is None:
+                    self._limits_by = time.monotonic() + LIMITS_WAIT_S
+                if not limits and time.monotonic() < self._limits_by:
+                    continue
                 self.get_logger().info(f"starting {self._stack} with {want.split(REV)[0]}")
-                self._proc = start_group(launch_args(self._stack, want),
+                self._proc = start_group(launch_args(self._stack, want, limits),
                                          launch_env(dict(os.environ), self._first))
                 self._running, self._first = want, False
+                self._limits_pub.publish(String(data=robot_limits.dumps(limits)))
 
     def shutdown(self) -> None:
         self._stop = True

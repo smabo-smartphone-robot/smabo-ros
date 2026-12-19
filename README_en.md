@@ -92,7 +92,7 @@ flowchart TB
   Two paths remain for writing your own ROS 2 nodes that use images or sound:
   - Camera: `webrtc_camera_node` publishes `/camera/image_raw` (`sensor_msgs/Image`).
   - Sound: with "Audio" chosen under "Send outside" (speech) in smabo-app's settings, what is said is recorded and sent as
-    `/speech/audio` (`smabo_interfaces/SpeechAudio`, WAV); the phone then does not turn it into text.
+    `/speech/audio` (`smabo_interfaces/SpeechAudio`, WAV) (while the phone recognizes speech, only on Android 13 or later).
 
 > **Camera video does not go over WebSocket.** smabo-app and `webrtc_camera_node` connect directly with WebRTC,
 > and the frames go on DDS as `sensor_msgs/Image` (`/camera/image_raw`). Only the signaling
@@ -271,8 +271,9 @@ ROS 2 side are the entry points for handling images and sound in your own nodes.
 
 #### Writing a speech recognition node
 
-With "Send to an extension" chosen for speech recognition in smabo-web's LLM settings, recordings arrive on `/speech/audio` with an `id`.
-Turn them into text and publish it on `/speech/recognized` **with the same `id`**: it goes to the LLM (once, within 60 seconds).
+With "Send to an extension" chosen as where speech is recognized in smabo-web's Config tab ("Phone (smabo-app)" → "Voice"), recordings arrive on `/speech/audio` with an `id`.
+Turn them into text and publish it on `/speech/recognized` **with the same `id`**: smabo-web shows it, and it goes to the LLM too while that is on (once, within 60 seconds).
+It works with the LLM off. The server passes the text to the LLM, so do not send it again on `/llm/input`.
 
 ```python
 from smabo_interfaces.msg import SpeechAudio, SpeechText
@@ -285,8 +286,8 @@ pub = node.create_publisher(SpeechText, "/speech/recognized", 10)
 node.create_subscription(SpeechAudio, "/speech/audio", heard, 10)
 ```
 
-- When it fails, put the reason in `error`: smabo says so aloud
-- A recording with an empty `id` is only sent out (the LLM is not waiting for it)
+- When it fails, put the reason in `error`: smabo-web shows it, and smabo says so aloud while the LLM is on
+- A recording with an empty `id` is only sent out (nothing is waiting for its text)
 - smabo-ros does not include a speech recognition node yet
 
 `webrtc_camera_node`'s `capture_fps` (default 30, 1–30) sets how often it publishes `/camera/image_raw`
@@ -323,9 +324,9 @@ while the stack it needs runs.
 
 The tools smabo-app itself has (`say`, `move`, `move_arm` …) are in [smabo-app's README](https://github.com/smabo-smartphone-robot/smabo-app/blob/main/README_en.md), under "LLM and MCP".
 
-- Tools that move the robot are called only while "Move the robot" is on in smabo-web's LLM settings
+- Tools that move the robot are called only while "Move the robot" is on in smabo-web, under "What the LLM and MCP may do"
 - Saying "stop", driving from the browser, or losing smabo-app cancels what Nav2 or MoveIt2 is doing
-- To add your own node's tools, send them on `/tools` (`std_msgs/String`, a JSON array of MCP tool definitions). `hub_bridge` sends them to smabo-app together with `llm_tools`' ones, again after every reconnection. Answer `/tool/call` on `/tool/result`, and stop when `/tool/cancel` comes
+- To add your own node's tools, send them on `/tools` (`std_msgs/String`, a JSON array of MCP tool definitions; sent as `{"id", "tools": […]}`, the result on `/tools/status` carries the same `id`). `hub_bridge` sends them to smabo-app together with `llm_tools`' ones, again after every reconnection. Answer `/tool/call` on `/tool/result`, and stop when `/tool/cancel` comes
 
 ## Robot models and containers
 
@@ -359,10 +360,31 @@ With neither running it is `SMABO_ROBOT`'s model. MoveIt plans with its own mode
 plans while both run. A model with both the mobile base and the arm (a mobile manipulator) can be chosen for both
 stacks, and both then run on that one model. Changing a running stack's model restarts it on the new model.
 
+**The robot's speeds, size and joint ranges** come from the settings in smabo-web's Config tab (the ESP32's), so they need
+not be written again in smabo-ros. A stack takes what smabo-app tells on `/base` and `/joints` when it starts
+(`smabo_ros/robot_limits.py`).
+
+| Used in | What is taken |
+|---|---|
+| Nav2 | the slower of `nav2_params.yaml`'s speed and the robot's limit; `robot_radius` grows when the body is larger |
+| URDF, MoveIt 2 | the robot's joint ranges; the slower of `joint_limits.yaml`'s / the URDF's speed and the robot's limit |
+
+- With no robot connected, the files' values are used as they are (only the first start waits for the robot's, up to 5 s).
+- When the robot's settings change while a stack runs, it goes on and shows a warning. Stop and start it to use the new ones.
+- An uploaded package is used as it is (only the warnings below). The wheels' place in the URDF follows the meshes, for display only, and does not change.
+
 | Topic | Type | Contents |
 |---|---|---|
-| `/robot/command` | `std_msgs/String` (JSON) | `{"op": "start", "stack": "nav"}`, `{"op": "stop", "stack": "nav"}` (start / stop this stack only), `{"op": "assign", "stack": "plan", "robot": "arm"}` (the model a stack uses), `{"op": "reload", "stack": "plan"}` (read its model's files again; restarts it if running) |
-| `/robot/state` | `std_msgs/String` (JSON, transient local, every second) | `{robot, model, robots, stacks: {nav: {robot, enabled, available, running, warnings, rev}, plan: {…}}, busy, message, error}`. `robot` / `model`: the URDF's (merged) model; `stacks.*.robot`: the model the stack uses; `enabled`: started; `available`: the container's `stack_runner` is up; `running`: `bt_navigator` (nav) / `move_group` (plan) is up; `warnings`: shown on the screen; `rev`: how many reloads |
+| `/robot/command` | `std_msgs/String` (JSON) | `{"op": "start", "stack": "nav"}`, `{"op": "stop", "stack": "nav"}` (start / stop this stack only), `{"op": "assign", "stack": "plan", "robot": "arm"}` (the model a stack uses), `{"op": "reload", "stack": "plan"}` (read its model's files again; restarts it if running). Any of them may carry an `"id"` (a string not used before); what became of it is in `/robot/state`'s `result` |
+| `/robot/state` | `std_msgs/String` (JSON, transient local, every second) | `{robot, model, robots, stacks: {nav: {robot, enabled, available, running, warnings, rev}, plan: {…}}, limits, busy, message, error, result}`. `robot` / `model`: the URDF's (merged) model; `stacks.*.robot`: the model the stack uses; `enabled`: started; `available`: the container's `stack_runner` is up; `running`: `bt_navigator` (nav) / `move_group` (plan) is up; `warnings`: shown on the screen; `rev`: how many reloads; `result`: what became of the last command with an `id` (see below) |
+
+#### Results of commands
+
+A command on `/robot/command` or `/nav/command` may carry an `id`. What became of it is then in the state topic's `result` (`{"id", "status", "reason"?}`), so each screen or program can tell its own command from the others'.
+
+- `status`: `accepted` (working on it), then `succeeded` or `aborted` (it failed on the way); `rejected` when nothing was done. `reason` says why
+- `result` keeps only the last command that had an `id`. Commands without one work as before and leave `result` as it was
+- `succeeded` for `start` means the start was taken and the URDF switched. Whether it is ready to use is in `stacks.*.running`
 
 ### Using your own robot's package
 
@@ -411,7 +433,7 @@ Files are found by name and content, wherever they are in the zip. Two files of 
   - Base: kept within the speeds in `nav2_params.yaml`; stopped when commands break off for 0.5 s or the link to smabo-app is lost
   - Arm: kept within the URDF's ranges, at the slower of the URDF's limit and 60°/s (0.05 m/s for a linear joint); cancelled when
     the link is lost. MoveIt's plans go straight to the driver, not through smabo-app
-- When `nav2_params.yaml` allows a higher speed than the robot's limit (smabo-app's `/base`), the Navigation tab shows a warning (the values stay as they are)
+- When the package's `nav2_params.yaml` allows a higher speed than the robot's limit (smabo-app's `/base`), the Navigation tab shows a warning (the values stay as they are)
 - Uploading again under the same name replaces it; if the stack runs, it starts again with the new files.
 - A package's URDF is the whole robot, so it cannot be merged with other models. With both stacks running, the
   navigation model's URDF is used and the other stack shows a warning.
@@ -447,8 +469,8 @@ Protocol (through the PC's rosbridge; smabo-app's server does not forward these 
 
 | Topic | Type | Contents |
 |---|---|---|
-| `/nav/command` (smabo-ros's control screen sends it to rosbridge) | `std_msgs/String` (JSON) | `{"op": "mapping"}` / `{"op": "save", "name": "room_1"}` / `{"op": "navigate", "name": "room_1"}` / `{"op": "stop"}` |
-| `/nav/state` | `std_msgs/String` (JSON, transient local, every second) | `{mode, map, maps: [{name, saved, resolution}], busy, message, maps_dir}` |
+| `/nav/command` (smabo-ros's control screen sends it to rosbridge) | `std_msgs/String` (JSON) | `{"op": "mapping"}` / `{"op": "save", "name": "room_1"}` / `{"op": "navigate", "name": "room_1"}` / `{"op": "stop"}`. Any of them may carry an `"id"`; what became of it is in `/nav/state`'s `result` |
+| `/nav/state` | `std_msgs/String` (JSON, transient local, every second) | `{mode, map, maps: [{name, saved, resolution}], busy, message, maps_dir, result}`. `result`: see [Results of commands](#results-of-commands) |
 
 Map names use letters, digits and `_ . -` (up to 64 characters). With Docker, `docker-compose.yml` mounts the host's `~/smabo-maps` at
 `/opt/smabo_maps` (`SMABO_MAPS_DIR`), so maps survive rebuilding the container.

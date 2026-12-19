@@ -54,12 +54,15 @@ describe('SLAM / Navigation sub-tabs', () => {
   const nm = (o: Partial<NavManagerState>): NavManagerState =>
     ({ mode: 'mapping', map: '', busy: false, message: '', maps_dir: '', ...o });
 
-  it('save then stop: stops only after nav_manager has saved this very map', () => {
-    expect(saveOutcome(nm({ map: 'room', message: "saved map 'room'" }), 'room', false)).toBe('waiting');
-    expect(saveOutcome(nm({ busy: true }), 'room', true)).toBe('waiting');
-    expect(saveOutcome(nm({ map: 'room', message: "saved map 'room'" }), 'room', true)).toBe('done');
-    expect(saveOutcome(nm({ message: 'map_saver failed: timeout' }), 'room', true)).toBe('failed');
-    expect(saveOutcome(null, 'room', true)).toBe('failed');
+  it('save then stop: stops only after nav_manager says this very save succeeded', () => {
+    const res = (id: string, status: 'accepted' | 'succeeded' | 'aborted' | 'rejected') => nm({ result: { id, status } });
+    expect(saveOutcome(nm({ map: 'room', message: "saved map 'room'" }), 'web-1')).toBe('waiting');
+    expect(saveOutcome(res('web-0', 'succeeded'), 'web-1')).toBe('waiting');   // another screen's
+    expect(saveOutcome(res('web-1', 'accepted'), 'web-1')).toBe('waiting');
+    expect(saveOutcome(res('web-1', 'succeeded'), 'web-1')).toBe('done');
+    expect(saveOutcome(res('web-1', 'aborted'), 'web-1')).toBe('failed');
+    expect(saveOutcome(res('web-1', 'rejected'), 'web-1')).toBe('failed');
+    expect(saveOutcome(null, 'web-1')).toBe('failed');
   });
 
   it('one button: Stop while its own side runs, else Start', () => {

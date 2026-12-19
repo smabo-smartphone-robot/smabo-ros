@@ -167,10 +167,14 @@ def check_json_object(text: str) -> dict:
 
 
 class ToolLists:
-    """The LLM tools registered from several ROS topics, sent to the hub as one list."""
+    """The LLM tools registered from several ROS topics, sent to the hub as one list.
+
+    A list may come with an id ({"id", "tools": [...]}); the hub's /tools/status for the
+    list it went out in carries it."""
 
     def __init__(self) -> None:
         self._lists: dict[str, list] = {}
+        self._asked = ("", "")   # (source, id) of a list that came with one and has not been sent
 
     def put(self, source: str, data: str) -> bool:
         """``source``'s list replaces what it sent before; False when it is not a list."""
@@ -178,9 +182,16 @@ class ToolLists:
             tools = json.loads(data)
         except ValueError:
             return False
+        gid = ""
+        if isinstance(tools, dict):
+            gid, tools = tools.get("id"), tools.get("tools")
         if not isinstance(tools, list):
             return False
         self._lists[source] = tools
+        if isinstance(gid, str) and gid:
+            self._asked = (source, gid)
+        elif self._asked[0] == source:
+            self._asked = ("", "")          # this list took the place of the one that asked
         return True
 
     @property
@@ -188,4 +199,10 @@ class ToolLists:
         return any(self._lists.values())
 
     def merged(self) -> str:
-        return json.dumps([t for tools in self._lists.values() for t in tools], ensure_ascii=False)
+        """/tools' data for the hub: the list, with the id waiting for an answer if any."""
+        tools = [t for ts in self._lists.values() for t in ts]
+        return json.dumps({"id": self._asked[1], "tools": tools} if self._asked[1] else tools, ensure_ascii=False)
+
+    def sent(self) -> None:
+        """What merged() gave went out: its id is not sent again."""
+        self._asked = ("", "")

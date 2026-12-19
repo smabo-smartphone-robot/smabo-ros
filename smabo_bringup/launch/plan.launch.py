@@ -12,6 +12,8 @@ servo_trajectory_bridge serves its controllers; a package marked ``connection: d
 
 Arguments:
   robot  the robot model (default: $SMABO_ROBOT, else base).
+  limits what the connected robot can do (smabo_ros robot_limits, JSON; stack_runner
+         passes it): the arm's joint ranges and speeds. Empty: those of the files.
   sim    simulate the arm: servo_trajectory_bridge publishes /joint_states from
          commands (no ESP32 or driver needed for MoveIt). Default: $SMABO_PLAN_SIM, else false.
 """
@@ -69,7 +71,8 @@ def _launch_setup(context):
         LogInfo(msg=f"robot {cfg['name']}: motion planning"),
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource(os.path.join(moveit, "launch", "move_group.launch.py")),
-            launch_arguments=robot_config.xacro_args(cfg).items(),
+            launch_arguments={**robot_config.xacro_args(cfg),
+                              "limits": LaunchConfiguration("limits").perform(context)}.items(),
         ),
         # MoveIt FollowJointTrajectory -> /servo/command
         Node(
@@ -85,6 +88,7 @@ def _launch_setup(context):
 def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument("robot", default_value=EnvironmentVariable("SMABO_ROBOT", default_value="")),
+        DeclareLaunchArgument("limits", default_value=""),
         DeclareLaunchArgument("sim", default_value=EnvironmentVariable("SMABO_PLAN_SIM", default_value="false")),
         OpaqueFunction(function=_launch_setup),
     ])

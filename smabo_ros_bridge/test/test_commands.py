@@ -102,3 +102,17 @@ def test_tool_lists_are_merged_per_source():
     assert [x["name"] for x in json.loads(t.merged())] == ["b"]
     assert not t.put("/tools", "{}") and not t.put("/tools", "nope")
     assert t.any
+
+
+def test_the_id_of_a_tool_list_goes_to_the_hub_once():
+    t = commands.ToolLists()
+    assert t.put("/smabo/tools", '[{"name": "b"}]')
+    assert t.put("/tools", '{"id": "n-1", "tools": [{"name": "a"}]}')
+    assert t.put("/smabo/tools", '[{"name": "c"}]')      # another node's list: the id still waits
+    sent = json.loads(t.merged())
+    assert sent["id"] == "n-1" and [x["name"] for x in sent["tools"]] == ["c", "a"]
+    t.sent()
+    assert isinstance(json.loads(t.merged()), list)     # e.g. sent again after a reconnection
+    assert t.put("/tools", '{"id": "n-2", "tools": []}') and t.put("/tools", "[]")
+    assert isinstance(json.loads(t.merged()), list)     # its list was replaced before it went out
+    assert not t.put("/tools", '{"id": "n-3"}')

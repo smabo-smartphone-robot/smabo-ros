@@ -31,7 +31,7 @@ def test_state_per_stack():
                 "rev": 0},
         "plan": {"robot": "arm", "enabled": False, "available": False, "running": False,
                  "warnings": ["not ESP32 servos (servos.joints): arm_joint_4"], "rev": 0}}
-    assert s["busy"] is False and s["error"] == ""
+    assert s["busy"] is False and s["error"] == "" and s["result"] is None
 
 
 def test_unreadable_model():
@@ -101,6 +101,9 @@ def test_model_key(tmp_path):
     base = {"name": "a", "mount": "none", "breadboard": False, "hand": False, "arm": None}
     assert model_key(base) == model_key({**base, "name": "b"})
     assert model_key(base) != model_key({**base, "arm": {"model": "smabo_arm"}})
+    # the robot's joint limits are in the URDF; its speed is not
+    assert model_key(base) == model_key(base, {"base": {"linear": 0.2}})
+    assert model_key(base) != model_key(base, {"joints": {"j1": [-1, 1, None]}})
     src = tmp_path / "p.yaml"
     src.write_text("x")
     pkg = {**base, "package": {"kind": "plan"}, "source": str(src)}

@@ -19,8 +19,10 @@ smabo-ros's control screen drives it over rosbridge (its Navigation tab):
       {"op": "save", "name": "room_1"}       save the SLAM map as <maps_dir>/room_1.{yaml,pgm}
       {"op": "navigate", "name": "room_1"}   localise on a saved map (AMCL)
       {"op": "stop"}                         neither
+      any of them may carry an "id": /nav/state's result says what became of it
   /nav/state  std_msgs/String, JSON (on change and every second):
-      {"mode", "map", "maps": [{name, saved, resolution}], "busy", "message", "maps_dir"}
+      {"mode", "map", "maps": [{name, saved, resolution}], "busy", "message", "maps_dir",
+       "result": {"id", "status", "reason"?} | null}   (command_result.py)
 
 When switching straight from SLAM to navigation on the map just made, the
 robot's pose in the SLAM map is handed to AMCL as /initialpose, so it can
@@ -47,6 +49,8 @@ from rclpy.qos import DurabilityPolicy, QoSProfile
 from rclpy.time import Time
 from std_msgs.msg import String
 from tf2_ros import Buffer, TransformListener
+
+from .command_result import ABORTED, ACCEPTED, REJECTED, SUCCEEDED, command_id, result
 
 from .child_process import start_group, stop_group
 from .nav_maps import check_name, list_maps, maps_dir, yaml_path
@@ -93,6 +97,7 @@ class NavManager(Node):
         self.map = ""            # name (saved map) or yaml path of the map in use
         self.busy = False
         self.message = ""
+        self.result: dict | None = None   # of the last command with an id
         self._proc: subprocess.Popen | None = None
         self._last_slam_pose = None
         self._commands: queue.Queue[dict] = queue.Queue()
@@ -121,7 +126,8 @@ class NavManager(Node):
             self._set(message=f"{self.mode} stopped unexpectedly (exit {code})", mode="off", map="")
             return
         state = {"mode": self.mode, "map": self.map, "maps": list_maps(self.maps_dir),
-                 "busy": self.busy, "message": self.message, "maps_dir": self.maps_dir}
+                 "busy": self.busy, "message": self.message, "maps_dir": self.maps_dir,
+                 "result": self.result}
         self._state_pub.publish(String(data=json.dumps(state, ensure_ascii=False)))
 
     def _set(self, **kw) -> None:
@@ -141,26 +147,34 @@ class NavManager(Node):
             self._set(message="nav/command: not JSON")
             return
         if not isinstance(cmd, dict) or cmd.get("op") not in ("mapping", "save", "navigate", "stop"):
-            self._set(message='nav/command: op must be mapping, save, navigate or stop')
+            self._reject(cmd, "nav/command: op must be mapping, save, navigate or stop")
             return
         if self.busy:
-            self._set(message="busy; try again in a moment")
+            self._reject(cmd, "busy; try again in a moment")
             return
         self._commands.put(cmd)
+
+    def _reject(self, cmd: object, why: str) -> None:
+        cid = command_id(cmd)
+        self._set(message=why, **({"result": result(cid, REJECTED, why)} if cid else {}))
 
     def _worker(self) -> None:
         while rclpy.ok():
             cmd = self._commands.get()
-            self._set(busy=True)
+            cid = command_id(cmd)
+            self._set(busy=True, **({"result": result(cid, ACCEPTED)} if cid else {}))
+            why = ""
             try:
                 getattr(self, "_do_" + cmd["op"])(cmd)
             except ValueError as e:
-                self._set(message=str(e))
+                why = str(e)
             except Exception as e:  # keep the manager alive whatever happens
                 self.get_logger().error(f"{cmd}: {e!r}")
-                self._set(message=f"{cmd['op']} failed: {e}")
-            finally:
-                self._set(busy=False)
+                why = f"{cmd['op']} failed: {e}"
+            if why:
+                self._set(message=why)
+            # together with the result, so the next command sent on it is not turned away
+            self._set(busy=False, **({"result": result(cid, ABORTED if why else SUCCEEDED, why)} if cid else {}))
 
     def _do_stop(self, _cmd: dict) -> None:
         self._stop_child()
