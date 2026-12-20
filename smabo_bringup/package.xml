@@ -3,14 +3,21 @@
 <package format="3">
   <name>smabo_bringup</name>
   <version>0.2.0</version>
-  <description>Top-level launch for smabo-ros: rosbridge + prefix relays +
-    odometry + robot_state_publisher + Nav2 + MoveIt2, with a sim variant.</description>
+  <description>Top-level launch for smabo-ros: the bridge to smabo-app, rosbridge,
+    odometry, robot_state_publisher, the control screen, Nav2 and MoveIt2.</description>
   <maintainer email="daigaku.robot@gmail.com">smabo</maintainer>
   <license>MIT</license>
 
   <buildtool_depend>ament_cmake</buildtool_depend>
 
   <exec_depend>rosbridge_server</exec_depend>
+  <exec_depend>robot_state_publisher</exec_depend>
+  <exec_depend>nav2_bringup</exec_depend>
+  <exec_depend>moveit_ros_move_group</exec_depend>
+  <exec_depend>ament_index_python</exec_depend>
+  <exec_depend>python3-yaml</exec_depend>
+  <exec_depend>launch</exec_depend>
+  <exec_depend>launch_ros</exec_depend>
   <exec_depend>rosapi</exec_depend>
   <exec_depend>smabo_ros</exec_depend>
   <exec_depend>smabo_ros_bridge</exec_depend>

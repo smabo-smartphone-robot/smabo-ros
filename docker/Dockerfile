@@ -8,40 +8,37 @@
 # nav and plan stay up; their stack_runner starts / stops Nav2 / MoveIt2 as the
 # control screen asks (core's robot_manager), each on its own robot model.
 # Build one target with e.g.
-#   docker build -f docker/Dockerfile --target nav -t smabo-ros:humble-nav .
+#   docker build -f docker/Dockerfile --target nav -t smabo-ros:jazzy-nav .
 #
-# ros:humble (ros-base) is published for amd64 and arm64, so on an Apple Silicon
-# Mac / Raspberry Pi the stack runs natively. (osrf/ros:humble-desktop is amd64
+# ros:jazzy (ros-base) is published for amd64 and arm64, so on an Apple Silicon
+# Mac / Raspberry Pi the stack runs natively. (osrf/ros:jazzy-desktop is amd64
 # only: under emulation Nav2 + rosbridge could not keep up and the whole graph
 # stalled for seconds at a time.) Nothing here needs the desktop GUI tools.
+#
+# What each package needs is in its package.xml; rosdep installs it.
 
 # --- smabo-ros's control screen (web/): built here, served by ui_server from /opt/smabo_ui ---
 FROM node:22-slim AS ui
 WORKDIR /web
-COPY web/package.json ./
-RUN npm install --no-audit --no-fund
+COPY web/package.json web/package-lock.json ./
+RUN npm ci --no-audit --no-fund
 COPY web/ ./
 RUN npm test && npm run build
 
+# --- only the package.xml files, so that editing code does not install everything again ---
+FROM ros:jazzy AS manifests
+COPY . /src
+RUN mkdir /manifests && cd /src && cp --parents */package.xml /manifests
+
 # --- what every container needs ---
-FROM ros:humble AS base
+FROM ros:jazzy AS base
 SHELL ["/bin/bash", "-c"]
-RUN apt-get update && apt-get install -y --no-install-recommends \
-      python3-pip \
-      python3-yaml \
-      python3-tornado \
-      python3-opencv \
-      python3-numpy \
-      ros-humble-rosbridge-suite \
-      ros-humble-rosapi \
-      ros-humble-robot-state-publisher \
-      ros-humble-joint-state-publisher \
-      ros-humble-xacro \
-      ros-humble-topic-tools \
-      ros-humble-tf2-ros \
-      ros-humble-control-msgs \
-      ros-humble-vision-msgs \
-    && rm -rf /var/lib/apt/lists/*
+# `deps <package>...`: install what their package.xml files ask for. Left out: smabo's other
+# packages (copied in below, each image with what it runs) and the desktop GUI tool.
+COPY docker/deps.sh /usr/local/bin/deps
+RUN chmod +x /usr/local/bin/deps
+COPY --from=manifests /manifests /manifests
+RUN deps smabo_interfaces smabo_description smabo_ros_bridge smabo_ros
 ENV SMABO_WS=/opt/smabo_ws
 # Fast DDS: UDPv4 only, no shared-memory transport (see docker/fastdds_udp.xml).
 # The path is inside the repo, so the compose mount keeps it current.
@@ -56,23 +53,10 @@ ENTRYPOINT ["/entrypoint.sh"]
 FROM base AS ws
 WORKDIR ${SMABO_WS}
 COPY . ${SMABO_WS}/src/smabo-ros
-RUN source /opt/ros/humble/setup.bash && colcon build --symlink-install
+RUN source /opt/ros/jazzy/setup.bash && colcon build --symlink-install
 
 # --- core ---
 FROM base AS core
-# aiortc: webrtc_camera_node terminates smabo-app's WebRTC video as a peer and
-# republishes frames as native sensor_msgs/Image (camera bypasses rosbridge for
-# real-time — see README / design.md). Pulls PyAV (ffmpeg) + pylibsrtp. The apt
-# libs help the build on architectures without prebuilt wheels (e.g. ARM/RPi).
-# zeroconf: the mdns node.
-# nav2_msgs / moveit_msgs: rosbridge here carries the screen's Nav2 goals and MoveIt
-# plans to the nav / plan containers, so it needs their message types.
-# cryptography 51.0.1: aiortc's DTLS handshake gets no answer and no video comes (50.0.2 works).
-RUN apt-get update && apt-get install -y --no-install-recommends \
-      ros-humble-nav2-msgs ros-humble-moveit-msgs \
-      libsrtp2-dev libopus-dev libvpx-dev pkg-config \
-    && rm -rf /var/lib/apt/lists/* \
-    && python3 -m pip install --no-cache-dir aiortc 'cryptography<51' zeroconf
 COPY --from=ws ${SMABO_WS} ${SMABO_WS}
 # The screen, outside the source tree (docker-compose mounts the repo over src/)
 COPY --from=ui /web/dist /opt/smabo_ui
@@ -81,12 +65,7 @@ CMD ["ros2", "launch", "smabo_bringup", "bringup.launch.py"]
 
 # --- nav ---
 FROM base AS nav
-RUN apt-get update && apt-get install -y --no-install-recommends \
-      ros-humble-navigation2 \
-      ros-humble-nav2-bringup \
-      ros-humble-slam-toolbox \
-      ros-humble-cartographer-ros \
-    && rm -rf /var/lib/apt/lists/*
+RUN deps smabo_navigation
 COPY --from=ws ${SMABO_WS} ${SMABO_WS}
 WORKDIR ${SMABO_WS}
 # stack_runner starts / stops nav.launch.py as the control screen asks
@@ -94,9 +73,7 @@ CMD ["ros2", "run", "smabo_ros", "stack_runner", "--ros-args", "-p", "stack:=nav
 
 # --- plan ---
 FROM base AS plan
-RUN apt-get update && apt-get install -y --no-install-recommends \
-      ros-humble-moveit \
-    && rm -rf /var/lib/apt/lists/*
+RUN deps smabo_moveit_config
 COPY --from=ws ${SMABO_WS} ${SMABO_WS}
 WORKDIR ${SMABO_WS}
 # stack_runner starts / stops plan.launch.py as the control screen asks

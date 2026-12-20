@@ -52,7 +52,7 @@ services:
     build:
       <<: *build
       target: core
-    image: smabo-ros:humble-core
+    image: smabo-ros:jazzy-core
     environment:
       <<: *env
       SMABO_HUB_URL: ${SMABO_HUB_URL:-}
@@ -69,7 +69,7 @@ services:
     build:
       <<: *build
       target: nav
-    image: smabo-ros:humble-nav
+    image: smabo-ros:jazzy-nav
     environment:
       <<: *env
       SMABO_MAP: ${SMABO_MAP:-}
@@ -79,7 +79,7 @@ services:
     build:
       <<: *build
       target: plan
-    image: smabo-ros:humble-plan
+    image: smabo-ros:jazzy-plan
     environment:
       <<: *env
       SMABO_PLAN_SIM: ${SMABO_PLAN_SIM:-false}

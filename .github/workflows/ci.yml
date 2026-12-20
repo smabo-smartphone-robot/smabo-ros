@@ -7,14 +7,40 @@ on:
   workflow_dispatch:
 
 jobs:
-  # Building needs ROS 2; these checks catch broken files without it.
+  # Builds every package on ROS 2 and runs their tests, with what package.xml declares.
+  ros:
+    runs-on: ubuntu-latest
+    container: ros:jazzy
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: src/smabo-ros
+      - name: Install the dependencies (package.xml)
+        run: |
+          apt-get update
+          rosdep update
+          # the GUI and the Nav2 / MoveIt servers are not needed to build or test
+          rosdep install -y -i --from-paths src/smabo-ros/smabo_* \
+            --skip-keys "joint_state_publisher_gui navigation2 nav2_bringup slam_toolbox cartographer_ros moveit_ros_move_group moveit_kinematics moveit_planners_ompl moveit_simple_controller_manager"
+      - name: Build
+        shell: bash
+        run: |
+          source /opt/ros/jazzy/setup.bash
+          colcon build
+      - name: Test
+        shell: bash
+        run: |
+          source install/setup.bash
+          colcon test --event-handlers console_direct+ --return-code-on-test-failure
+
+  # Quick checks of the files that do not need ROS 2
   lint:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
+          python-version: "3.12"
       - name: Python and launch files compile
         run: python -m compileall -q .
       - name: package.xml and URDF are well-formed XML
@@ -35,7 +61,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      # package-lock.json is not committed, so install rather than npm ci
-      - run: npm install --no-audit --no-fund
+      - run: npm ci --no-audit --no-fund
       - run: npm test
       - run: npm run build

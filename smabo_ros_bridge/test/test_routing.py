@@ -92,3 +92,11 @@ def test_llm_topics_pass_through():
         assert t[topic] == (topic, f"smabo_interfaces/msg/{name}")
     # only recognised speech goes both ways (the echo guard handles it)
     assert routing.both_ways() == {"/speech_to_text"}
+
+
+def test_nothing_in_reach_is_infinity_in_ros():
+    inf = float("inf")
+    assert routing.no_return_as_inf("/scan", {"ranges": [None, 1.5]}) == {"ranges": [inf, 1.5]}
+    assert routing.no_return_as_inf("/range", {"range": None, "max_range": 2.0}) == {"range": inf, "max_range": 2.0}
+    assert routing.no_return_as_inf("/range", {"range": 0.3}) == {"range": 0.3}
+    assert routing.no_return_as_inf("/imu/data", {"range": None}) == {"range": None}

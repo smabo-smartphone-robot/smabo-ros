@@ -21,7 +21,7 @@ import rclpy
 from geometry_msgs.msg import Quaternion, TransformStamped
 from nav_msgs.msg import Odometry
 from rclpy.node import Node
-from rclpy.qos import DurabilityPolicy, QoSProfile
+from rclpy.qos import DurabilityPolicy, QoSProfile, qos_profile_sensor_data
 from tf2_ros import TransformBroadcaster
 
 from smabo_interfaces.msg import MobileRobotInfo, WheelVels
@@ -86,10 +86,10 @@ class OdomNode(Node):
         self._pub = self.create_publisher(Odometry, val("output_topic"), 10)
         self._tf = TransformBroadcaster(self) if val("publish_tf") else None
         if source == "app":
-            self.create_subscription(Odometry, val("input_topic"), self._on_odom, 10)
+            self.create_subscription(Odometry, val("input_topic"), self._on_odom, qos_profile_sensor_data)
         else:
             self._core = OdometryCore()
-            self.create_subscription(WheelVels, val("wheel_topic"), self._on_wheel, 10)
+            self.create_subscription(WheelVels, val("wheel_topic"), self._on_wheel, qos_profile_sensor_data)
             # kept by the bridge (latched): it comes even when this node starts later
             latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
             self.create_subscription(MobileRobotInfo, val("robot_topic"), self._on_robot, latched)

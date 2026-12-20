@@ -11,6 +11,8 @@
         dg01d_e  : mobile chassis with DG01D-E motors (encoders) underneath and
                    the LD19 lidar on top (smabo_dg01d_e.xacro)
         neck     : floor-standing pan stand that turns the base (smabo_neck.xacro)
+    phone_top:=left|right   where the phone's top edge is in the holder, seen from
+                            the robot (imu_link, camera_link: smabo_base.xacro)
 
   e.g.  xacro smabo.urdf.xacro arm:=false hand:=true breadboard:=true mount:=neck
 
@@ -32,6 +34,7 @@
   <xacro:arg name="hand"       default="false"/>
   <xacro:arg name="breadboard" default="false"/>
   <xacro:arg name="mount"      default="none"/>
+  <xacro:arg name="phone_top"  default="left"/>
 
   <xacro:include filename="$(find smabo_description)/urdf/smabo_base.xacro"/>
   <xacro:include filename="$(find smabo_description)/urdf/smabo_arm.xacro"/>
@@ -41,6 +44,7 @@
   <xacro:include filename="$(find smabo_description)/urdf/smabo_neck.xacro"/>
 
   <xacro:smabo_base/>
+  <xacro:smabo_phone top="$(arg phone_top)"/>
 
   <xacro:if value="$(arg arm)">
     <xacro:smabo_arm/>

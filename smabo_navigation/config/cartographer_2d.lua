@@ -1,7 +1,7 @@
 -- Cartographer 2D SLAM for smabo (LD06/LD19 /scan + wheel /odom), run by
 -- smabo_ros/nav_manager in "mapping" mode (cartographer.launch.py).
 --
--- Why Cartographer and not slam_toolbox: slam_toolbox (Humble) only takes in a
+-- Why Cartographer and not slam_toolbox: slam_toolbox only takes in a
 -- scan after the robot has *moved* minimum_travel_distance, so turning in place
 -- is never corrected and the heading comes from wheel odometry alone; the next
 -- scan after driving then has to absorb the whole heading error and the map

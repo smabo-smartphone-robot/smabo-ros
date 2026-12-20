@@ -3,7 +3,7 @@
 <package format="3">
   <name>smabo_ros</name>
   <version>0.2.0</version>
-  <description>smabo-ros nodes: odometry, MoveIt to /joint_trajectory, the phone's camera, the robot model, modes and prefix relays.</description>
+  <description>smabo-ros nodes: odometry, MoveIt to /joint_trajectory, the phone's camera, the robot models, the Nav2 / MoveIt 2 stacks, the control screen's server and the LLM tools.</description>
   <maintainer email="daigaku.robot@gmail.com">smabo</maintainer>
   <license>MIT</license>
 
@@ -25,15 +25,19 @@
   <exec_depend>moveit_msgs</exec_depend>
   <exec_depend>smabo_interfaces</exec_depend>
   <exec_depend>ament_index_python</exec_depend>
+  <exec_depend>launch</exec_depend>
+  <exec_depend>launch_ros</exec_depend>
 
   <!-- ClockSync (webrtc_camera_node) -->
   <exec_depend>smabo_ros_bridge</exec_depend>
   <exec_depend>smabo_description</exec_depend>
   <exec_depend>python3-yaml</exec_depend>
+  <exec_depend>xacro</exec_depend>
+  <!-- webrtc_camera_node -->
+  <exec_depend>python3-aiortc</exec_depend>
+  <exec_depend>python3-numpy</exec_depend>
+  <exec_depend>camera_info_manager_py</exec_depend>
 
-  <test_depend>ament_copyright</test_depend>
-  <test_depend>ament_flake8</test_depend>
-  <test_depend>ament_pep257</test_depend>
   <test_depend>python3-pytest</test_depend>
 
   <export>

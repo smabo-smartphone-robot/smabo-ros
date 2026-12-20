@@ -19,8 +19,8 @@ def generate_launch_description():
         DeclareLaunchArgument("port", default_value="9090"),
 
         Node(
-            package="rosbridge_server",
-            executable="rosbridge_websocket",
+            package="smabo_ros_bridge",   # rosbridge_websocket, closed to pages of other sites
+            executable="rosbridge",
             name="rosbridge_websocket",
             output="screen",
             parameters=[{

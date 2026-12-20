@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  Fast DDS (rmw_fastrtps, Humble = Fast DDS 2.6): UDPv4 only, no shared memory.
+  Fast DDS (rmw_fastrtps, Jazzy = Fast DDS 2.14): UDPv4 only, no shared memory.
 
   With the built-in shared-memory transport, a node could hang for good inside
   publish(): Fast DDS's sender thread waited forever on another process's

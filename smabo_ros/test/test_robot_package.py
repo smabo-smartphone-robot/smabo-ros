@@ -252,3 +252,21 @@ def test_nav_speeds(tmp_path):
     assert rp.nav_speeds(str(p)) == (0.2, 1.5)
     p.write_text(yaml.safe_dump({"bt_navigator": {"ros__parameters": {}}}))
     assert rp.nav_speeds(str(p)) == (None, None)
+
+
+def test_nav2_parameters_are_filled_in():
+    smabo = {"collision_monitor": {"ros__parameters": {"a": 1}}, "route_server": {"ros__parameters": {}}, "amcl": {}}
+    got = rp.with_nav2_extra({"collision_monitor": {"ros__parameters": {"a": 2}},
+                              "map_server": {"ros__parameters": {"yaml_filename": "x.yaml", "topic_name": "map"}}}, smabo)
+    assert got == {"collision_monitor": {"ros__parameters": {"a": 2}}, "route_server": {"ros__parameters": {}},
+                   "map_server": {"ros__parameters": {"topic_name": "map"}}}
+
+
+def test_an_ompl_file_with_only_the_planners(tmp_path):
+    """MoveIt's Setup Assistant may leave out the plugins: smabo's are used."""
+    user = str(tmp_path)
+    files = {**PLAN, "toy_moveit_config/config/ompl_planning.yaml": "planner_configs:\n  Q: {type: x}\n"}
+    assert rp.upload(user, "toy", "plan", zipped(files))["saved"]
+    ompl = rp.moveit_params(rc.load(str(tmp_path / "toy.yaml"))["package"], "toy",
+                            {"planning_plugins": ["p"], "planner_configs": {"R": {}}})["ompl"]
+    assert ompl == {"planning_plugins": ["p"], "planner_configs": {"Q": {"type": "x"}}}

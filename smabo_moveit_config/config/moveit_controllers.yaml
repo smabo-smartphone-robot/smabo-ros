@@ -22,4 +22,9 @@ moveit_simple_controller_manager:
     joints:
       - arm_joint_4
 
+# The action ends by the trajectory's end + 2 s (goal_time_tolerance of the bridge) with
+# a reason; MoveIt gives up only after that.
+trajectory_execution:
+  allowed_goal_duration_margin: 3.0
+
 moveit_controller_manager: moveit_simple_controller_manager/MoveItSimpleControllerManager

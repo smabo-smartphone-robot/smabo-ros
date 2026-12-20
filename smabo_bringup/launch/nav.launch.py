@@ -47,12 +47,12 @@ def initial_mode(slam: str, map_: str) -> str:
     return "navigation" if map_ else "off"
 
 
-def fitted(nav2_params: str, limits: dict) -> str:
-    """The parameter file with the connected robot's speeds and size (robot_limits)."""
-    if not limits:
-        return nav2_params
-    with open(nav2_params, encoding="utf-8") as f:
-        params = robot_limits.fit_nav2(yaml.safe_load(f), limits)
+def _read(path: str) -> dict:
+    with open(path, encoding="utf-8") as f:
+        return yaml.safe_load(f)
+
+
+def _written(params: dict) -> str:
     path = os.path.join(tempfile.mkdtemp(prefix="smabo_nav_"), "nav2_params.yaml")
     with open(path, "w", encoding="utf-8") as f:
         yaml.safe_dump(params, f)
@@ -72,15 +72,16 @@ def _launch_setup(context):
     what = "navigation"
     if "package" in cfg:
         pkg = cfg["package"]
-        nav2_params = robot_package.path_of(pkg, "nav2_params")
+        nav2_params = _written(robot_package.with_nav2_extra(
+            _read(robot_package.path_of(pkg, "nav2_params")), _read(nav2_params)))
         cartographer_config = robot_package.path_of(pkg, "cartographer") or ""
         slam_params = robot_package.path_of(pkg, "slam_toolbox") or ""
         slam_backend = "cartographer" if cartographer_config else "slam_toolbox"
         what = f"navigation (uploaded package; SLAM: {slam_backend})"
     else:
         limits = robot_limits.loads(LaunchConfiguration("limits").perform(context))
-        nav2_params = fitted(nav2_params, limits)
-        if limits:
+        if limits:   # the connected robot's speeds and size
+            nav2_params = _written(robot_limits.fit_nav2(_read(nav2_params), limits))
             what += f" within the robot's limits {limits.get('mobile_robot')}"
     map_ = LaunchConfiguration("map").perform(context)
     return [
