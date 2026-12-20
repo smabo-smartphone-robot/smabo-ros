@@ -73,6 +73,7 @@ class ServoTrajectoryBridge(Node):
         self._time_tolerance = float(self.get_parameter("goal_time_tolerance").value)
         self._lock = threading.Lock()
         self._actual: dict[str, tuple[float, float]] = {}   # joint -> (rad, when it came)
+        self._heard = threading.Event()   # the first /joint_states came
 
         # Reentrant group so the /joint_states timer keeps firing while a goal
         # is executing (the execute callback sleeps through the trajectory).
@@ -122,6 +123,7 @@ class ServoTrajectoryBridge(Node):
         now = time.monotonic()
         with self._lock:
             self._actual.update((n, (p, now)) for n, p in zip(msg.name, msg.position))
+        self._heard.set()
 
     def _read(self, joints) -> dict[str, float]:
         """Where the joints are now; one not heard of lately is left out."""
@@ -130,12 +132,21 @@ class ServoTrajectoryBridge(Node):
             return {j: self._actual[j][0] for j in joints
                     if j in self._actual and self._actual[j][1] >= oldest}
 
+    def _wait_connected(self) -> None:
+        """Just after the start, the first /joint_states may still be on its way, and a
+        trajectory sent before hub_bridge has found this node would be lost."""
+        end = time.monotonic() + self._time_tolerance
+        while time.monotonic() < end and not (
+                self._heard.is_set() and (self._simulate or self._cmd_pub.get_subscription_count())):
+            time.sleep(0.02)
+
     def _execute(self, goal_handle):
         traj: JointTrajectory = goal_handle.request.trajectory
         names = list(traj.joint_names)
         times = [_dur_to_sec(p.time_from_start) for p in traj.points]
         result = FollowJointTrajectory.Result()
 
+        self._wait_connected()
         with self._lock:
             known = set(self._actual)
         bad = trajectory_goal.invalid(
