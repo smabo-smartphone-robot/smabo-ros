@@ -3,7 +3,7 @@
 <package format="3">
   <name>smabo_ros</name>
   <version>0.2.0</version>
-  <description>smabo-ros nodes: odometry, MoveIt to /servo/command, the phone's camera, the robot model, modes and prefix relays.</description>
+  <description>smabo-ros nodes: odometry, MoveIt to /joint_trajectory, the phone's camera, the robot model, modes and prefix relays.</description>
   <maintainer email="daigaku.robot@gmail.com">smabo</maintainer>
   <license>MIT</license>
 
@@ -17,6 +17,8 @@
   <exec_depend>std_msgs</exec_depend>
   <exec_depend>builtin_interfaces</exec_depend>
   <exec_depend>action_msgs</exec_depend>
+  <exec_depend>std_srvs</exec_depend>
+  <exec_depend>rosidl_runtime_py</exec_depend>
   <exec_depend>tf2_ros</exec_depend>
   <!-- llm_tools: Nav2's and MoveIt's action types -->
   <exec_depend>nav2_msgs</exec_depend>

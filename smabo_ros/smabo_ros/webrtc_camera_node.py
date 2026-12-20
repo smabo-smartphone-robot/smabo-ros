@@ -7,14 +7,14 @@ that receives the phone's video directly (P2P, hardware codec), pulls frames and
 republishes them as a **native ``sensor_msgs/Image``** (``/camera/image_raw``)
 on the DDS bus. Vision / Nav2 consume that with native ROS transport — fast.
 
-Only the small WebRTC **signaling** (SDP / ICE) rides rosbridge, as plain
-``std_msgs/String`` topics:
+Only the small WebRTC **signaling** (SDP / ICE) rides rosbridge, as small
+messages (SessionDescription, IceCandidate, CameraPreview):
 
     app → /webrtc/offer        node → /webrtc/answer
-    app → /webrtc/app_ice      (node's ICE is bundled in the answer SDP)
-    web → /webrtc/preview {on} node → /webrtc/web_offer
-    web → /webrtc/web_answer
-    web → /webrtc/web_ice
+    app → /webrtc/ice_candidate      (node's ICE is bundled in the answer SDP)
+    web → /webrtc/preview      node → /webrtc/preview/offer
+    web → /webrtc/preview/answer
+    web → /webrtc/preview/ice_candidate
 
 The hub is asyncio-based while rclpy is not, so an asyncio loop runs on a
 background thread; ROS subscription callbacks schedule the hub coroutines onto
@@ -42,15 +42,17 @@ import rclpy
 from rclpy.node import Node
 
 from sensor_msgs.msg import Image
+from smabo_interfaces.msg import CameraPreview, IceCandidate, SessionDescription
 from std_msgs.msg import String
 
+from smabo_ros.msgs import message, values
 from smabo_ros.webrtc_hub import WebRtcHub, prefer_ice_networks
 
 from smabo_ros_bridge.clock_sync import ClockSync
 
-# rosbridge has no per-client addressing: /webrtc/web_offer reaches every open
+# rosbridge has no per-client addressing: /webrtc/preview/offer reaches every open
 # smabo-web. So each web client names itself with a "peer" id in its preview /
-# answer / ICE JSON, the node keeps one hub peer per id, and stamps the id into
+# answer / ICE messages, the node keeps one hub peer per id, and stamps the id into
 # the offer so only that client answers. Clients without an id share this key.
 _WEB_PEER = "web"
 
@@ -76,10 +78,8 @@ class WebRtcCameraNode(Node):
         self._img_pub = self.create_publisher(
             Image, self.get_parameter("image_topic").value, 10)
         # Signaling publishers (node → app / web), created up-front.
-        self._sig_pubs = {
-            "/webrtc/answer":    self.create_publisher(String, "webrtc/answer", 10),
-            "/webrtc/web_offer": self.create_publisher(String, "webrtc/web_offer", 10),
-        }
+        self._answer_pub = self.create_publisher(SessionDescription, "webrtc/answer", 10)
+        self._offer_pub = self.create_publisher(SessionDescription, "webrtc/preview/offer", 10)
 
         # asyncio loop on a background thread (aiortc lives here).
         self._loop = asyncio.new_event_loop()
@@ -94,11 +94,13 @@ class WebRtcCameraNode(Node):
         self._hub.set_fps(float(self.get_parameter("capture_fps").value))
 
         # Signaling subscriptions (app / web → node).
-        self.create_subscription(String, "webrtc/offer",      self._on_offer, 10)
-        self.create_subscription(String, "webrtc/app_ice",    self._on_app_ice, 10)
-        self.create_subscription(String, "webrtc/preview",    self._on_preview, 10)
-        self.create_subscription(String, "webrtc/web_answer", self._on_web_answer, 10)
-        self.create_subscription(String, "webrtc/web_ice",    self._on_web_ice, 10)
+        for msg_type, topic, take in (
+                (SessionDescription, "webrtc/offer", self._on_offer),
+                (IceCandidate, "webrtc/ice_candidate", self._on_app_ice),
+                (CameraPreview, "webrtc/preview", self._on_preview),
+                (SessionDescription, "webrtc/preview/answer", self._on_web_answer),
+                (IceCandidate, "webrtc/preview/ice_candidate", self._on_web_ice)):
+            self.create_subscription(msg_type, topic, take, 10)
         self.create_subscription(
             String, self.get_parameter("config_topic").value, self._on_config, 10)
 
@@ -115,14 +117,6 @@ class WebRtcCameraNode(Node):
 
     def _submit(self, coro) -> None:
         asyncio.run_coroutine_threadsafe(coro, self._loop)
-
-    @staticmethod
-    def _data(msg: String) -> dict:
-        try:
-            d = json.loads(msg.data)
-            return d if isinstance(d, dict) else {}
-        except Exception:
-            return {}
 
     # ----------------------------------------------------- hub callbacks
     async def _publish_frame(self, bgr) -> None:
@@ -159,52 +153,29 @@ class WebRtcCameraNode(Node):
         msg.data = data
         self._img_pub.publish(msg)
 
-    async def _send_app(self, frame: dict) -> None:
-        self._publish_signaling(frame)
+    async def _send_app(self, answer: dict) -> None:
+        self._answer_pub.publish(message(SessionDescription, answer))
 
-    async def _send_web(self, ws, frame: dict) -> None:
-        msg = frame.get("msg") or {}
-        try:
-            d = json.loads(msg.get("data") or "{}")
-            d["peer"] = ws                 # addressee: only this client answers
-            frame = {**frame, "msg": {**msg, "data": json.dumps(d)}}
-        except Exception:
-            pass
-        self._publish_signaling(frame)
-
-    def _publish_signaling(self, frame: dict) -> None:
-        topic = frame.get("topic")
-        data = (frame.get("msg") or {}).get("data", "")
-        pub = self._sig_pubs.get(topic)
-        if pub is not None:
-            pub.publish(String(data=data))
+    async def _send_web(self, peer: str, offer: dict) -> None:
+        # peer: the addressee, only this client answers
+        self._offer_pub.publish(message(SessionDescription, {**offer, "peer": peer}))
 
     # ------------------------------------------------------------ ROS subs
-    def _on_offer(self, msg: String) -> None:
-        self._submit(self._hub.handle_app_offer(self._data(msg)))
+    def _on_offer(self, msg: SessionDescription) -> None:
+        self._submit(self._hub.handle_app_offer(values(msg)))
 
-    def _on_app_ice(self, msg: String) -> None:
-        self._submit(self._hub.add_app_ice(self._data(msg)))
+    def _on_app_ice(self, msg: IceCandidate) -> None:
+        self._submit(self._hub.add_app_ice(values(msg)))
 
-    @staticmethod
-    def _peer(d: dict) -> str:
-        p = d.get("peer")
-        return p if isinstance(p, str) and p else _WEB_PEER
+    def _on_preview(self, msg: CameraPreview) -> None:
+        do = self._hub.start_web_preview if msg.enabled else self._hub.stop_web_preview
+        self._submit(do(msg.peer or _WEB_PEER))
 
-    def _on_preview(self, msg: String) -> None:
-        d = self._data(msg)
-        if d.get("on"):
-            self._submit(self._hub.start_web_preview(self._peer(d)))
-        else:
-            self._submit(self._hub.stop_web_preview(self._peer(d)))
+    def _on_web_answer(self, msg: SessionDescription) -> None:
+        self._submit(self._hub.handle_web_answer(msg.peer or _WEB_PEER, values(msg)))
 
-    def _on_web_answer(self, msg: String) -> None:
-        d = self._data(msg)
-        self._submit(self._hub.handle_web_answer(self._peer(d), d))
-
-    def _on_web_ice(self, msg: String) -> None:
-        d = self._data(msg)
-        self._submit(self._hub.add_web_ice(self._peer(d), d))
+    def _on_web_ice(self, msg: IceCandidate) -> None:
+        self._submit(self._hub.add_web_ice(msg.peer or _WEB_PEER, values(msg)))
 
     def _on_config(self, msg: String) -> None:
         try:

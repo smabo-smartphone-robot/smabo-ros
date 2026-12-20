@@ -37,7 +37,7 @@ import yaml
 
 KINDS = ("plan", "nav")
 # what moves a package's arm or base: the ESP32 (plan: through smabo's servo bridge,
-# /servo/command), or its own ROS 2 driver, which serves the controllers' actions itself
+# /joint_trajectory), or its own ROS 2 driver, which serves the controllers' actions itself
 # (plan) or takes /robot/cmd_vel and publishes /odom (nav)
 CONNECTIONS = ("servo", "driver")
 ACTION_TYPES = {"servo": ("FollowJointTrajectory",),
@@ -615,7 +615,7 @@ def action_names(pkg: dict) -> list[str]:
 
 
 def check_joints(joints: dict[str, tuple[float | None, float | None]], listed: list[dict]) -> list[str]:
-    """Warnings for the joints MoveIt moves against the robot's joints (/joints from
+    """Warnings for the joints MoveIt moves against the robot's joints (/joint_info from
     smabo-app; both in rad, or m for a joint that slides)."""
     robot = {j.get("name"): j for j in listed if isinstance(j, dict)}
     out = []
@@ -651,7 +651,7 @@ def plan_joint_ranges(pkg: dict, name: str) -> dict:
 
 
 def arm_shapes(urdf: str, srdf: str) -> list[dict]:
-    """The `arms` of /joints: per end effector of the SRDF, the joints from the URDF's
+    """The `arms` of /joint_info (fields of Arm messages): per end effector of the SRDF, the joints from the URDF's
     root to the tip and the gripper's open and closed positions (from its group states,
     whose names say open / close). What cannot be told is left out."""
     robot, sem = ET.fromstring(urdf), ET.fromstring(srdf)
@@ -687,14 +687,15 @@ def arm_shapes(urdf: str, srdf: str) -> list[dict]:
         # one joint opens it; the others follow it (mimic) or there is no telling
         both = [n for n in at.get("open", {}) if n in at.get("clos", {}) and n in moves]
         if len(both) == 1:
-            arm["gripper"] = {"joint": both[0], "open": at["open"][both[0]], "closed": at["clos"][both[0]]}
+            arm |= {"gripper_joint": both[0], "gripper_open": at["open"][both[0]],
+                    "gripper_closed": at["clos"][both[0]]}
         out.append(arm)
     return out
 
 
 def driver_arm(pkg: dict, name: str) -> dict:
     """What smabo-app's server is told of an arm with its own driver: its joints as in
-    /joints, and the actions that move them."""
+    /joint_info, and the actions that move them."""
     urdf = build_urdf(pkg, name)
     info = urdf_info(urdf)
     joints, ctrls = [], []

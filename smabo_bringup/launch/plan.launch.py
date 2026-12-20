@@ -74,7 +74,7 @@ def _launch_setup(context):
             launch_arguments={**robot_config.xacro_args(cfg),
                               "limits": LaunchConfiguration("limits").perform(context)}.items(),
         ),
-        # MoveIt FollowJointTrajectory -> /servo/command
+        # MoveIt FollowJointTrajectory -> /joint_trajectory
         Node(
             package="smabo_ros",
             executable="servo_trajectory_bridge",

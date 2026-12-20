@@ -9,10 +9,10 @@ from smabo_ros import llm_tool_defs as d
 
 def test_moving_tools_say_so():
     tools = {t["name"]: t for t in d.nav_tools(["kitchen"]) + d.arm_tools(["arm/ready"])}
-    assert {n for n, t in tools.items() if t["_meta"]["smabo/moves"]} == {
+    assert {n for n, t in tools.items() if t["moves"]} == {
         "go_to_place", "go_to_position", "move_arm_to_pose"}
-    assert tools["go_to_place"]["inputSchema"]["properties"]["name"]["enum"] == ["kitchen"]
-    assert all(t["inputSchema"]["type"] == "object" and t["description"] for t in tools.values())
+    assert json.loads(tools["go_to_place"]["input_schema"])["properties"]["name"]["enum"] == ["kitchen"]
+    assert all(json.loads(t["input_schema"])["type"] == "object" and t["description"] for t in tools.values())
 
 
 def test_without_places_or_poses_nothing_to_go_to():
@@ -47,7 +47,3 @@ def test_srdf_poses():
       <group_state name="odd" group="arm"><joint name="j3" value="0 1 2"/></group_state></robot>"""
     assert d.srdf_poses(srdf) == {"arm/ready": {"group": "arm", "joints": {"j1": 0.0, "j2": 0.6}}}
     assert d.srdf_poses("not xml") == {}
-
-
-def test_result():
-    assert json.loads(d.result("h1", "aborted", "why")) == {"id": "h1", "status": "aborted", "reason": "why"}

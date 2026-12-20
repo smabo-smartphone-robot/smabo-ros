@@ -93,7 +93,7 @@ export function Nav() {
   const navRunning = !!robot?.stacks.nav.running;
   // core's URDF (robot_state_publisher: the running stacks' models merged), shown while
   // it has the mobile base; an arm alone has no use for the navigation view
-  const navUrdf = robot && ((robot.model.mount ?? 'none') !== 'none' || robot.model.package) ? urdfText : null;
+  const navUrdf = robot && (robot.mount !== 'none' || robot.package) ? urdfText : null;
   const canSend = rosStatus === 'connected' && navRunning;
   const nm = useNavManager(rosStatus, navRunning);
   // navigating on a saved map (AMCL), not building one

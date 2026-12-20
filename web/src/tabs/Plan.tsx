@@ -7,10 +7,10 @@
 //                    (position-only IK via /compute_ik)
 //   - planning     : /plan_kinematic_path (GetMotionPlan service — works on any rosbridge)
 //   - execution    : /execute_trajectory (ExecuteTrajectory action) of the last plan;
-//                    "Execute direct" sends the planned trajectory to /servo/command
+//                    "Execute direct" sends the planned trajectory to /joint_trajectory
 //                    instead (for rosbridge builds without action support)
 //   - stop         : "stop" on /trajectory_execution_event, as RViz does
-//   - fallback     : the goal straight to /servo/command (skips MoveIt)
+//   - fallback     : the goal straight to /joint_trajectory (skips MoveIt)
 import { useEffect, useRef, useState, useCallback } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
@@ -433,11 +433,11 @@ export function Plan() {
   // Send the planned trajectory to the servos as-is (same message servo_trajectory_bridge emits).
   const executeDirect = () => {
     if (!traj) return;
-    rosClient.publish('/servo/command', {
+    rosClient.publish('/joint_trajectory', {
       joint_names: traj.joint_names,
       points: traj.points.map(p => ({ positions: p.positions, velocities: [], time_from_start: p.time_from_start })),
     });
-    say(`execute direct: sent ${traj.points.length} points to /servo/command`);
+    say(`execute direct: sent ${traj.points.length} points to /joint_trajectory`);
   };
 
   const stop = () => {
@@ -454,11 +454,11 @@ export function Plan() {
 
   // Fallback: skip MoveIt, drive the group's servos directly (same path as the Servo tab).
   const sendDirect = () => {
-    rosClient.publish('/servo/command', {
+    rosClient.publish('/joint_trajectory', {
       joint_names: groupJoints,
       points: [{ positions: groupJoints.map(j => goal[j] ?? 0), velocities: [], time_from_start: { sec: 1, nanosec: 0 } }],
     });
-    say(`sent /servo/command [${group}]`);
+    say(`sent /joint_trajectory [${group}]`);
   };
 
   const setGoalJoints = (vals: Record<string, number>) => setGoal(g => ({ ...g, ...vals }));
@@ -540,7 +540,7 @@ export function Plan() {
           <button className="danger" onClick={stop} disabled={!busy}>{tr('Stop')}</button>
         </div>
         <div className="nav-row">
-          <button onClick={executeDirect} disabled={!connected || !traj}>{tr('Execute direct (/servo/command)')}</button>
+          <button onClick={executeDirect} disabled={!connected || !traj}>{tr('Execute direct (/joint_trajectory)')}</button>
         </div>
         <div className="nav-row">
           <label style={{ fontSize: '.75rem' }}>

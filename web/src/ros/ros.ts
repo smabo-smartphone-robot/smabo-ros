@@ -21,12 +21,9 @@ function keep(on: boolean): void {
 }
 
 // The topics are advertised as soon as a connection is up. rosbridge makes a ROS
-// publisher on advertise, and a message sent before the subscribers (nav_manager,
-// servo_trajectory_bridge) have discovered it is lost: a Start sent the moment a fresh
-// connection is ready never arrived. Advertised at connect, the publisher is
-// matched by the time a command goes out.
-/** how long after connecting a command is sure to arrive (see above) */
-export const SETTLE_MS = 1000;
+// publisher on advertise, and a message sent before the subscribers (AMCL,
+// servo_trajectory_bridge) have discovered it is lost. Advertised at connect, the
+// publisher is matched by the time something goes out. (Commands are services.)
 
 function wsUrl(host: string): string {
   return /^wss?:\/\//.test(host) ? host : `ws://${host}`;
@@ -41,14 +38,11 @@ class RosClient {
   private _status: ConnStatus = 'disconnected';
   private statusHandlers = new Set<StatusHandler>();
   private _topics = new Map<string, ROSLIB.Topic>();   // '/web…' topics of this connection
-  private _connectedAt = 0;
   private _url = '';                                    // the current connection's ws:// URL
 
   get ros(): ROSLIB.Ros | null { return this._ros; }
   get isConnected(): boolean { return this._status === 'connected'; }
   get status(): ConnStatus { return this._status; }
-  /** ms since this connection came up (0 when not connected) */
-  get connectedFor(): number { return this._status === 'connected' ? Date.now() - this._connectedAt : 0; }
 
   /** Connect to ws://<host> (host already includes :9090 by default) unless
    *  already connected or connecting — what a Start button does first. */
@@ -87,7 +81,6 @@ class RosClient {
       });
       this._topics.clear();
       for (const topic of Object.keys(ROS_PUBLISH)) this._topic(topic).advertise();
-      this._connectedAt = Date.now();
       this._setStatus('connected');
     });
     ros.on('error', () => { if (current()) this._setStatus('error'); });

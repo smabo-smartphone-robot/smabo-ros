@@ -7,7 +7,7 @@
   position-only IK, see kinematics.yaml); `gripper` is arm_joint_4 (-90 deg
   closed .. +90 deg open); `head` is head_pan (mount:=neck). The side hands
   (left_hand/right_hand) are not planned by MoveIt; they are commanded directly
-  via /servo/command (smabo-web Servo tab).
+  via /joint_trajectory (smabo-web Servo tab).
 -->
 <robot name="smabo" xmlns:xacro="http://www.ros.org/wiki/xacro">
 

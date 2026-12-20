@@ -1,8 +1,7 @@
-"""WebRTC hub (copied from v0.2.0 of the earlier Python server, now archived).
-Here webrtc_camera_node uses it to receive the phone's camera.
+"""WebRTC hub: webrtc_camera_node uses it to receive the phone's camera.
 
-Original description ("server" is the earlier Python server, which ran on a
-PC): the server is the single WebRTC peer for camera video.
+"server" below is the program that runs this hub: the single WebRTC peer for
+camera video.
 
 Topology (the server terminates BOTH peer connections):
 
@@ -19,10 +18,10 @@ from ``/vision/detections``; the relayed video is therefore the raw pass-through
 Signaling rides the server's WebSocket:
 
     app → server : /webrtc/offer        server → app : /webrtc/answer
-    app → server : /webrtc/app_ice      (server ICE is bundled in the answer SDP)
-    web → server : /webrtc/preview {on} server → web : /webrtc/web_offer
-    web → server : /webrtc/web_answer
-    web → server : /webrtc/web_ice      (server ICE is bundled in the offer SDP)
+    app → server : /webrtc/ice_candidate      (server ICE is bundled in the answer SDP)
+    web → server : /webrtc/preview          server → web : /webrtc/preview/offer
+    web → server : /webrtc/preview/answer
+    web → server : /webrtc/preview/ice_candidate      (server ICE is bundled in the offer SDP)
 
 aiortc gathers ICE during setLocalDescription (non-trickle), so the server's own
 candidates travel inside the offer/answer SDP and only the remote peer trickles.
@@ -33,7 +32,6 @@ still serves eye control / sensors / config without camera video.
 """
 
 import asyncio
-import json
 import logging
 import time
 
@@ -114,8 +112,8 @@ def _to_bgr(frame):
 
 
 def _parse_ice(d: dict):
-    """Convert a browser/flutter ICE dict into an aiortc RTCIceCandidate."""
-    cand_str = (d or {}).get("candidate") or ""
+    """An IceCandidate message's fields -> an aiortc RTCIceCandidate."""
+    cand_str = d.get("candidate") or ""
     if not cand_str:
         return None
     if cand_str.startswith("candidate:"):
@@ -124,25 +122,21 @@ def _parse_ice(d: dict):
         c = candidate_from_sdp(cand_str)
     except Exception:
         return None
-    c.sdpMid = d.get("sdpMid")
-    c.sdpMLineIndex = d.get("sdpMLineIndex")
+    c.sdpMid = d.get("sdp_mid")
+    c.sdpMLineIndex = d.get("sdp_mline_index")
     return c
 
 
-def _sdp_msg(topic: str, desc) -> dict:
-    """rosbridge publish frame carrying an SDP (offer/answer) as JSON in data."""
-    return {
-        "op": "publish",
-        "topic": topic,
-        "msg": {"data": json.dumps({"sdp": desc.sdp, "type": desc.type})},
-    }
+def _sdp_msg(desc) -> dict:
+    """A SessionDescription message's fields."""
+    return {"type": desc.type, "sdp": desc.sdp}
 
 
 class WebRtcHub:
     def __init__(self, *, process_frame, send_app, send_web):
         # process_frame(bgr_ndarray) -> awaitable : run one frame through vision
-        # send_app(dict)             -> awaitable : broadcast a frame to app clients
-        # send_web(ws, dict)         -> awaitable : send a frame to one web client
+        # send_app(dict)             -> awaitable : the answer (SessionDescription) to the app
+        # send_web(ws, dict)         -> awaitable : an offer (SessionDescription) to one web client
         self._process_frame = process_frame
         self._send_app = send_app
         self._send_web = send_web
@@ -208,7 +202,7 @@ class WebRtcHub:
             RTCSessionDescription(sdp["sdp"], sdp["type"]))
         answer = await pc.createAnswer()
         await pc.setLocalDescription(answer)
-        await self._send_app(_sdp_msg("/webrtc/answer", pc.localDescription))
+        await self._send_app(_sdp_msg(pc.localDescription))
         log.info("WebRTC: app peer connected, answer sent")
 
     async def add_app_ice(self, d: dict) -> None:
@@ -301,7 +295,7 @@ class WebRtcHub:
 
         offer = await pc.createOffer()
         await pc.setLocalDescription(offer)
-        await self._send_web(ws, _sdp_msg("/webrtc/web_offer", pc.localDescription))
+        await self._send_web(ws, _sdp_msg(pc.localDescription))
 
     async def handle_web_answer(self, ws, sdp: dict) -> None:
         pc = self._web_pcs.get(ws)

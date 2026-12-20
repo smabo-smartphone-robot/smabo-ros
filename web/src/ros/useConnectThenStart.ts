@@ -4,7 +4,7 @@
 // (`ready`) — with that state, so the start decides as if it had been connected all
 // along (confirm a switch, or do nothing when that mode already runs).
 import { useEffect, useRef, useState } from 'react';
-import { rosClient, SETTLE_MS } from './ros';
+import { rosClient } from './ros';
 
 /** how long to wait for smabo-ros to answer after connecting */
 export const CONNECT_WAIT_MS = 15000;
@@ -17,10 +17,8 @@ export function useConnectThenStart(host: string, ready: boolean, start: () => v
 
   useEffect(() => {
     if (!(connecting && ready)) return;
-    // a command sent the moment the connection is up can be lost (see SETTLE_MS)
-    const t = setTimeout(() => { setConnecting(false); startRef.current(); },
-      Math.max(0, SETTLE_MS - rosClient.connectedFor));
-    return () => clearTimeout(t);
+    setConnecting(false);
+    startRef.current();
   }, [connecting, ready]);
   // no answer (smabo-ros not running, or no mode manager): stop waiting
   useEffect(() => {

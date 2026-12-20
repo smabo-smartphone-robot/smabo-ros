@@ -3,7 +3,7 @@
 Exposes one ``control_msgs/FollowJointTrajectory`` action server per MoveIt
 controller in moveit_controllers.yaml (``action_names``: smabo's arm and gripper, or
 an uploaded package's controllers) and republishes each planned
-trajectory on ``/servo/command`` as ``trajectory_msgs/JointTrajectory`` — which
+trajectory on ``/joint_trajectory`` as ``trajectory_msgs/JointTrajectory`` — which
 is exactly the shape smabo-esp32 expects over rosbridge (see design.md §4-5 and
 smabo-web ``Arm.tsx``).  The ESP32 does the time-based following itself, so this
 node simply forwards the trajectory and reports success when its duration
@@ -50,7 +50,7 @@ class ServoTrajectoryBridge(Node):
         # the joints of the simulated /joint_states (empty: smabo's servos); plan.launch.py
         # passes an uploaded package's movable joints
         self.declare_parameter("joints", [""])
-        self.declare_parameter("command_topic", "/servo/command")
+        self.declare_parameter("command_topic", "/joint_trajectory")
         self.declare_parameter("simulate", False)
         self.declare_parameter("joint_states_rate", 20.0)
 

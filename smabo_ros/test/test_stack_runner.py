@@ -9,8 +9,7 @@ from smabo_ros.stack_runner import KEEP, launch_args, launch_env, wanted  # noqa
 
 def state(nav=True, plan=False, busy=False, nav_robot="mobile", plan_robot="arm"):
     return {"busy": busy,
-            "stacks": {"nav": {"enabled": nav, "robot": nav_robot},
-                       "plan": {"enabled": plan, "robot": plan_robot}}}
+            "nav": {"enabled": nav, "robot": nav_robot}, "plan": {"enabled": plan, "robot": plan_robot}}
 
 
 def test_runs_while_enabled_with_its_own_model():
@@ -40,15 +39,15 @@ def test_launch_args_and_env():
 def test_a_reload_restarts_on_the_same_model():
     s = state(plan=True, plan_robot="/home/me/smabo-robot/my_arm.yaml")
     first = wanted(s, "plan")
-    s["stacks"]["plan"]["rev"] = 1
+    s["plan"]["rev"] = 1
     again = wanted(s, "plan")
     assert first != again
     assert launch_args("plan", again)[-1] == "robot:=/home/me/smabo-robot/my_arm.yaml"
 
 
 def test_the_robots_limits_go_to_the_launch_file():
-    lim = {"base": {"linear": 0.2}}
-    assert launch_args("nav", "mobile", lim)[-1] == 'limits:={"base": {"linear": 0.2}}'
+    lim = {"mobile_robot": {"linear": 0.2}}
+    assert launch_args("nav", "mobile", lim)[-1] == 'limits:={"mobile_robot": {"linear": 0.2}}'
     assert launch_args("nav", "mobile", {}) == launch_args("nav", "mobile")
     s = state()
     s["limits"] = lim

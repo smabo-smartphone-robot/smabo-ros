@@ -4,7 +4,7 @@ import pytest
 nav_msgs = pytest.importorskip("nav_msgs.msg")
 from builtin_interfaces.msg import Time  # noqa: E402
 
-from smabo_ros.odom_node import base_info, odometry_msg, restamped  # noqa: E402
+from smabo_ros.odom_node import odometry_msg, restamped  # noqa: E402
 
 
 def test_restamped_keeps_the_pose_and_takes_the_ros_time():
@@ -41,8 +41,3 @@ def test_odometry_msg_from_the_core_values():
     assert (m.pose.pose.position.x, m.pose.pose.position.y) == (1.0, 2.0)
     assert m.pose.pose.orientation.z == pytest.approx(0.7071068) and m.pose.pose.orientation.w == pytest.approx(0.7071068)
     assert m.pose.covariance[0] == 0.5 and m.twist.twist.angular.z == 0.2
-
-
-def test_base_info():
-    assert base_info('{"wheels": {"separation": 0.2}}') == {"wheels": {"separation": 0.2}}
-    assert base_info("[1]") is None and base_info("nope") is None

@@ -93,7 +93,7 @@ export function RobotUpload({ stack, robot }: { stack: Stack; robot: RobotState 
         await refresh();
         const st = robot?.stacks[stack];
         // uploaded again while it runs: read the new files and restart
-        if (st?.enabled && st.robot === r.source) sendRobotCommand({ op: 'reload', stack });
+        if (st?.enabled && st.robot === r.source) setError(await sendRobotCommand({ op: 'reload_stack', stack }));
       }
     } catch (e) { setError((e as Error).message); }
     setBusy(false);
@@ -106,7 +106,7 @@ export function RobotUpload({ stack, robot }: { stack: Stack; robot: RobotState 
   };
 
   const st = robot?.stacks[stack];
-  const use = (source: string) => sendRobotCommand({ op: 'assign', stack, robot: source });
+  const use = async (source: string) => setError(await sendRobotCommand({ op: 'set_model', stack, robot: source }));
 
   return (
     <div className="pkg-upload">

@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { TfTree } from '../../ros/tfTree';
 import { framePoint } from '../../ros/navScene';
 import { hoverLines } from './HoverReadout';
-import { pickStartMap, NEW_MAP, saveOutcome, switchWarning, toggleState, type NavManagerState } from './ModePanels';
+import { pickStartMap, NEW_MAP, switchWarning, toggleState, type NavManagerState } from './ModePanels';
 
 const tf = (parent: string, child: string, x: number, y: number, yaw = 0) => ({
   header: { frame_id: parent },
@@ -52,18 +52,7 @@ describe('navigation start picker', () => {
 
 describe('SLAM / Navigation sub-tabs', () => {
   const nm = (o: Partial<NavManagerState>): NavManagerState =>
-    ({ mode: 'mapping', map: '', busy: false, message: '', maps_dir: '', ...o });
-
-  it('save then stop: stops only after nav_manager says this very save succeeded', () => {
-    const res = (id: string, status: 'accepted' | 'succeeded' | 'aborted' | 'rejected') => nm({ result: { id, status } });
-    expect(saveOutcome(nm({ map: 'room', message: "saved map 'room'" }), 'web-1')).toBe('waiting');
-    expect(saveOutcome(res('web-0', 'succeeded'), 'web-1')).toBe('waiting');   // another screen's
-    expect(saveOutcome(res('web-1', 'accepted'), 'web-1')).toBe('waiting');
-    expect(saveOutcome(res('web-1', 'succeeded'), 'web-1')).toBe('done');
-    expect(saveOutcome(res('web-1', 'aborted'), 'web-1')).toBe('failed');
-    expect(saveOutcome(res('web-1', 'rejected'), 'web-1')).toBe('failed');
-    expect(saveOutcome(null, 'web-1')).toBe('failed');
-  });
+    ({ mode: 'mapping', map: '', maps: [], busy: false, message: '', maps_dir: '', ...o });
 
   it('one button: Stop while its own side runs, else Start', () => {
     expect(toggleState('mapping', nm({ mode: 'mapping' }))).toBe('stop');
@@ -76,7 +65,7 @@ describe('SLAM / Navigation sub-tabs', () => {
 
 describe('switching between SLAM and Navigation', () => {
   const nm = (mode: NavManagerState['mode'], map = ''): NavManagerState =>
-    ({ mode, map, busy: false, message: '', maps_dir: '' });
+    ({ mode, map, maps: [], busy: false, message: '', maps_dir: '' });
 
   it('asks before stopping the other side', () => {
     expect(switchWarning('mapping', nm('navigation', 'room'))).toContain('Navigation on "room" is running');

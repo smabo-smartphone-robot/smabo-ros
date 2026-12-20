@@ -1,22 +1,20 @@
-"""A base or an arm with its own ROS 2 driver, as a device of smabo-app's server:
+"""A mobile robot or an arm with its own ROS 2 driver, as a device of smabo-app's server:
 pure logic, no ROS (tested without ROS).
 
 The server takes any program as the device that moves the robot (smabo-protocol's
-README: it tells /base, /odom, /joints and /joint_states, and takes /cmd_vel and
-/servo/command). hub_bridge does that for a ROS 2 driver, in a second connection
+README: it tells /mobile_robot_info, /odom, /joint_info and /joint_states, and takes /cmd_vel and
+/joint_trajectory). hub_bridge does that for a ROS 2 driver, in a second connection
 beside its own, so smabo-web, the LLM's tools and the phone's tracking move the robot
 as they move an ESP32's, under the same rules (who drives, stops, limits).
 
-  /cmd_vel        -> a Twist on /robot/cmd_vel, within the base's limits; zero when the
-                     commands stop coming (BaseLink)
-  /servo/command  -> goals for the controllers' actions, at a limited speed (ArmLink)
+  /cmd_vel        -> a Twist on /robot/cmd_vel, within the robot's limits; zero when the
+                     commands stop coming (DriveLink)
+  /joint_trajectory  -> goals for the controllers' actions, at a limited speed (ArmLink)
 """
 
 from __future__ import annotations
 
-import json
-
-from .protocol_gen import PROTOCOL_VERSION, SOURCE_PREFIXES
+from .protocol_gen import PROTOCOL_VERSION, PUBLISH, SOURCE_PREFIXES
 
 PREFIX = SOURCE_PREFIXES["esp32"]   # the devices' side of the server
 CMD_TIMEOUT_S = 0.5                 # as the ESP32's dc.cmd_timeout
@@ -25,9 +23,13 @@ MAX_RAD_S = 1.0472                  # 60 deg/s, what the LLM's tool steps at
 MAX_M_S = 0.05
 MIN_GOAL_S = 0.15
 
+# nothing to move (what ready() gives, empty)
+NOTHING = {"mobile_robot": None, "joints": [], "controllers": [], "arms": []}
 
-def clamp(v: float, limit: float | None) -> float:
-    return v if limit is None else max(-limit, min(limit, v))
+
+def clamp(v: float, limit: float) -> float:
+    """``limit`` 0: not known, so none."""
+    return v if not limit else max(-limit, min(limit, v))
 
 
 def frame(topic: str, msg: dict) -> dict:
@@ -37,24 +39,19 @@ def frame(topic: str, msg: dict) -> dict:
 def first_frames(driver: dict, client: str, version: str, program: str) -> list[dict]:
     """What the link says right after connecting. ``program`` is the one in the
     bridge's own /hello: the server then does not send it its own data back."""
-    return [{"op": "advertise", "topic": f"{PREFIX}/hello", "type": "std_msgs/msg/String"},
-            _say("/hello", {"protocol": PROTOCOL_VERSION, "client": client, "version": version,
-                            "program": program}),
+    return [{"op": "advertise", "topic": f"{PREFIX}/hello", "type": PUBLISH["esp32"]["/hello"]},
+            frame("/hello", {"protocol": PROTOCOL_VERSION, "client": client, "version": version,
+                             "program": program}),
             *robot_frames(driver)]
 
 
-def _say(topic: str, data: dict) -> dict:
-    return frame(topic, {"data": json.dumps(data)})
-
-
 def robot_frames(driver: dict) -> list[dict]:
-    """What can be moved: /base and /joints."""
+    """What can be moved: /mobile_robot_info and /joint_info."""
     out = []
-    if driver.get("base"):
-        out.append(_say("/base", driver["base"]))
-    if driver.get("joints"):
-        out.append(_say("/joints", {"on": True, "joints": driver["joints"],
-                                 **({"arms": driver["arms"]} if driver.get("arms") else {})}))
+    if driver["mobile_robot"]:
+        out.append(frame("/mobile_robot_info", driver["mobile_robot"]))
+    if driver["joints"]:
+        out.append(frame("/joint_info", {"enabled": True, "joints": driver["joints"], "arms": driver["arms"]}))
     return out
 
 
@@ -64,27 +61,27 @@ def only_adds(old: dict | None, new: dict | None) -> bool:
     if old is None or new is None:
         return False
     had, has = ({j["name"] for j in d["joints"]} for d in (old, new))
-    return (old["base"] is None or new["base"] is not None) and had <= has
+    return (old["mobile_robot"] is None or new["mobile_robot"] is not None) and had <= has
 
 
-def ready(driver: dict, base_listens: bool, measured: bool, served: set[str]) -> dict | None:
-    """The part of ``driver`` (/robot/driver) whose driver is there now; None: nothing."""
-    base = {**driver["base"], "on": True, "measured": measured} if driver.get("base") and base_listens else None
-    controllers = [c for c in driver.get("controllers") or [] if c["action"] in served]
+def ready(driver: dict, drives: bool, measured: bool, served: set[str]) -> dict | None:
+    """The part of ``driver`` (/robot/driver's fields) whose driver is there now; None: nothing."""
+    robot = ({**driver["mobile_robot"], "enabled": True, "measured": measured}
+             if driver["has_mobile_robot"] and drives else None)
+    controllers = [c for c in driver["controllers"] if c["action"] in served]
     names = {j for c in controllers for j in c["joints"]}
-    joints = [j for j in driver.get("joints") or [] if j["name"] in names]
-    if base is None and not joints:
+    joints = [j for j in driver["joints"] if j["name"] in names]
+    if robot is None and not joints:
         return None
-    arms = [a for a in driver.get("arms") or []
-            if {s["joint"] for s in a["steps"] if "joint" in s} <= names]
-    return {"base": base, "joints": joints, "controllers": controllers, "arms": arms}
+    arms = [a for a in driver["arms"] if {s["joint"] for s in a["steps"] if s.get("joint")} <= names]
+    return {"mobile_robot": robot, "joints": joints, "controllers": controllers, "arms": arms}
 
 
-class BaseLink:
+class DriveLink:
     """What goes out on /robot/cmd_vel."""
 
-    def __init__(self, base: dict) -> None:
-        self._linear, self._angular = base.get("max_linear"), base.get("max_angular")
+    def __init__(self, robot: dict) -> None:
+        self._linear, self._angular = robot.get("max_linear") or 0.0, robot.get("max_angular") or 0.0
         self._last: float | None = None   # when the robot was last told to move
 
     def command(self, msg: dict, now: float) -> tuple[float, float]:
@@ -107,7 +104,7 @@ class BaseLink:
 
 
 class ArmLink:
-    """/servo/command → one goal per controller: {"action", "type", "joints", "positions", "seconds"}.
+    """/joint_trajectory → one goal per controller: {"action", "type", "joints", "positions", "seconds"}.
 
     Starts from where the arm is and takes as long as the slowest joint needs at its
     limited speed, whatever time the command gives (a slider gives none). A goal names all

@@ -2,17 +2,20 @@
 // (navigate on a saved map with AMCL). Both run in smabo-ros's nav container, which
 // runs Nav2 once it is started (Start Nav2); nav_manager there switches
 // between SLAM and AMCL without restarting Nav2:
-//   /web/nav/command (std_msgs/String, JSON) → {"op": "mapping" | "save" | "navigate" | "stop", "name"?, "id"?}
-//   /nav/state       (std_msgs/String, JSON) ← {mode, map, maps, busy, message, maps_dir, result}
-import { useEffect, useRef, useState } from 'react';
+//   /nav/start_mapping, save_map, start_navigation, stop (services) → it answers once done
+//   /nav/state (smabo_interfaces/NavState, latched)                 ←
+import { useEffect, useState } from 'react';
 import { rosClient } from '../../ros/ros';
 import type { ConnStatus } from '../../ws/types';
-import type { RobotState, SavedMap } from '../../ros/useRosState';
+import type { RobotState } from '../../ros/useRosState';
 import { stackSummary, TONE_COLOR, StackControls } from '../../components/StackBar';
 import { usePersistentState } from '../../hooks/usePersistentState';
 import { useConnectThenStart } from '../../ros/useConnectThenStart';
 import { tr } from '../../i18n';
 
+export interface SavedMap { name: string; saved: { sec: number; nanosec: number }; resolution: number }
+
+/** smabo_interfaces/msg/NavState */
 export interface NavManagerState {
   mode: 'off' | 'mapping' | 'navigation';
   map: string;
@@ -20,9 +23,7 @@ export interface NavManagerState {
   message: string;
   maps_dir: string;
   /** the saved maps, newest first */
-  maps?: SavedMap[];
-  /** what became of the last command that had an id */
-  result?: { id: string; status: 'accepted' | 'succeeded' | 'aborted' | 'rejected'; reason?: string } | null;
+  maps: SavedMap[];
 }
 
 /** nav_manager's state while the nav container runs (its last /nav/state stays
@@ -31,15 +32,35 @@ export function useNavManager(rosStatus: ConnStatus, active: boolean): NavManage
   const [latest, setLatest] = useState<NavManagerState | null>(null);
   useEffect(() => {
     if (rosStatus !== 'connected') { setLatest(null); return; }
-    return rosClient.subscribe<{ data: string }>('/nav/state', 'std_msgs/String', m => {
-      try { setLatest(JSON.parse(m.data) as NavManagerState); } catch { /* ignore */ }
-    });
+    return rosClient.subscribe<NavManagerState>('/nav/state', 'smabo_interfaces/msg/NavState', setLatest);
   }, [rosStatus]);
   return active ? latest : null;
 }
 
-const sendNav = (cmd: Record<string, unknown>) =>
-  rosClient.publish('/nav/command', { data: JSON.stringify(cmd) });
+const NAV_SERVICES = {
+  start_mapping: 'std_srvs/srv/Trigger',
+  stop: 'std_srvs/srv/Trigger',
+  save_map: 'smabo_interfaces/srv/SaveMap',
+  start_navigation: 'smabo_interfaces/srv/StartNavigation',
+} as const;
+
+/** Ask nav_manager, and wait until it is done: true when it is. `failed`: why the last one was not. */
+function useNavCommand() {
+  const [failed, setFailed] = useState('');
+  const call = async (name: keyof typeof NAV_SERVICES, req: { name?: string } = {}): Promise<boolean> => {
+    setFailed('');
+    try {
+      // map_saver gives up after 40 s; AMCL takes up to 36 s to start
+      const r = await rosClient.callService<{ success: boolean; message: string }>(`/nav/${name}`, NAV_SERVICES[name], req, 60000);
+      if (!r.success) setFailed(r.message);
+      return r.success;
+    } catch (e) {
+      setFailed((e as Error).message);
+      return false;
+    }
+  };
+  return { call, failed };
+}
 
 /** "a new map by SLAM" (no saved map picked) */
 export const NEW_MAP = '';
@@ -56,11 +77,7 @@ function defaultName(): string {
   return `map_${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}`;
 }
 
-function savedAt(iso?: string): string {
-  if (!iso) return '';
-  const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? '' : d.toLocaleString();
-}
+const savedAt = (t: SavedMap['saved']): string => new Date(t.sec * 1000).toLocaleString();
 
 interface PanelProps {
   rosStatus: ConnStatus;
@@ -70,7 +87,7 @@ interface PanelProps {
 }
 
 /** what is running, in this sub-tab's words */
-function StatusLine({ rosStatus, state, nm }: PanelProps) {
+function StatusLine({ rosStatus, state, nm, failed }: PanelProps & { failed: string }) {
   let { text, tone } = stackSummary(rosStatus, state, 'nav');
   if (nm && state?.stacks.nav.running) {
     text = nm.mode === 'mapping' ? tr('SLAM: building a map')
@@ -86,6 +103,7 @@ function StatusLine({ rosStatus, state, nm }: PanelProps) {
       </div>
       <StackControls stack="nav" rosStatus={rosStatus} state={state} />
       {nm?.message && <div className="nav-hint">{nm.message}</div>}
+      {failed && failed !== nm?.message && <div className="model-error">{failed}</div>}
     </>
   );
 }
@@ -113,9 +131,9 @@ export function switchWarning(want: 'mapping' | 'navigation', nm: NavManagerStat
   return null;
 }
 
-function ToggleButton({ p, want, label, onStart, startOk = true, title, warning }: {
+function ToggleButton({ p, want, label, onStart, onStop, startOk = true, title, warning }: {
   p: PanelProps; want: 'mapping' | 'navigation'; label: string;
-  onStart: () => void; startOk?: boolean; title?: string;
+  onStart: () => void; onStop: () => void; startOk?: boolean; title?: string;
   warning?: string | null;   // asked first when set
 }) {
   const st = toggleState(want, p.nm);
@@ -129,7 +147,7 @@ function ToggleButton({ p, want, label, onStart, startOk = true, title, warning 
   const connected = p.rosStatus === 'connected';
   if (st === 'stop') {
     return (
-      <button className="danger" onClick={() => sendNav({ op: 'stop' })}
+      <button className="danger" onClick={onStop}
         disabled={p.rosStatus !== 'connected' || !!p.nm?.busy}>{tr('Stop')}</button>
     );
   }
@@ -153,60 +171,34 @@ function ToggleButton({ p, want, label, onStart, startOk = true, title, warning 
   );
 }
 
-/** Where the command sent with `id` (a "save, then stop") stands: another screen's
- *  commands, and an older state, say nothing about it. */
-export function saveOutcome(nm: NavManagerState | null, id: string): 'done' | 'failed' | 'waiting' {
-  if (!nm) return 'failed';
-  if (nm.result?.id !== id || nm.result.status === 'accepted') return 'waiting';
-  return nm.result.status === 'succeeded' ? 'done' : 'failed';
-}
-
-let sent = 0;
-/** an id no other command has (crypto.randomUUID needs https) */
-const newId = () => `web-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}-${++sent}`;
-
 export function SlamPanel(p: PanelProps) {
   const { nm } = p;
+  const { call, failed } = useNavCommand();
   const [name, setName] = useState(defaultName);
   const ready = canCommand(p);
   const mapping = nm?.mode === 'mapping';
   const nameOk = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/.test(name);
 
-  const start = () => sendNav({ op: 'mapping' });
+  const start = () => call('start_mapping');
 
   // Save, then stop SLAM once the map is written (kept running when saving failed)
-  const pending = useRef<string | null>(null);   // the save's id
   const [saving, setSaving] = useState(false);
-  const save = () => {
-    const id = newId();
-    pending.current = id;
+  const save = async () => {
     setSaving(true);
-    sendNav({ op: 'save', name, id });
-  };
-  useEffect(() => {
-    if (!saving) return;
-    // no answer from nav_manager (map_saver gives up after 40 s): stop waiting
-    const t = setTimeout(() => { pending.current = null; setSaving(false); }, 60000);
-    return () => clearTimeout(t);
-  }, [saving]);
-  useEffect(() => {
-    if (!pending.current) return;
-    const out = saveOutcome(nm, pending.current);
-    if (out === 'waiting') return;
-    pending.current = null;
+    const ok = await call('save_map', { name });
     setSaving(false);
-    if (out === 'done') {
-      sendNav({ op: 'stop' });
+    if (ok) {
+      call('stop');
       setName(defaultName());
     }
-  }, [nm]);
+  };
 
   return (
     <>
-      <StatusLine {...p} />
+      <StatusLine {...p} failed={failed} />
       <div className="nav-step">{tr('1. Build a map')}</div>
       <div className="nav-row">
-        <ToggleButton p={p} want="mapping" label={tr('Start SLAM')} onStart={start}
+        <ToggleButton p={p} want="mapping" label={tr('Start SLAM')} onStart={start} onStop={() => call('stop')}
           warning={switchWarning('mapping', nm)}
           title={tr('Start SLAM with an empty map')} />
       </div>
@@ -230,29 +222,30 @@ export function SlamPanel(p: PanelProps) {
 
 export function NavPanel(p: PanelProps) {
   const { nm } = p;
+  const { call, failed } = useNavCommand();
   const maps = nm?.maps ?? [];
   const [chosen, setChosen] = usePersistentState<string | null>('nav.mapPick', null,
     (v): v is string | null => v === null || typeof v === 'string');
   const navigating = nm?.mode === 'navigation';
   // while navigating, the map in use (stop to pick another)
   const pick = navigating && nm ? nm.map : pickStartMap(chosen === NEW_MAP ? null : chosen, maps);
-  const start = () => sendNav({ op: 'navigate', name: pick });
+  const start = () => call('start_navigation', { name: pick });
 
   return (
     <>
-      <StatusLine {...p} />
+      <StatusLine {...p} failed={failed} />
       <div className="nav-step">{tr('Map')}</div>
       <div className="nav-row">
         <select value={pick} onChange={e => setChosen(e.target.value)} disabled={!maps.length || navigating}
           aria-label={tr('saved map')} style={{ flex: 1, minWidth: 0 }}>
           {!maps.length && <option value="">{tr('(no saved maps — build one in SLAM)')}</option>}
           {maps.map(m => (
-            <option key={m.name} value={m.name}>{m.name}{m.saved ? ` · ${savedAt(m.saved)}` : ''}</option>
+            <option key={m.name} value={m.name}>{m.name} · {savedAt(m.saved)}</option>
           ))}
         </select>
       </div>
       <div className="nav-row">
-        <ToggleButton p={p} want="navigation" label={tr('Start Navigation')} onStart={start} startOk={!!pick}
+        <ToggleButton p={p} want="navigation" label={tr('Start Navigation')} onStart={start} onStop={() => call('stop')} startOk={!!pick}
           warning={switchWarning('navigation', nm, pick)}
           title={tr('Navigate on this map (AMCL)')} />
       </div>

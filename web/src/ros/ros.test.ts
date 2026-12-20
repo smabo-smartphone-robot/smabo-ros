@@ -75,7 +75,7 @@ describe('rosClient connect / disconnect', () => {
     rosClient.open('host:9090');
     expect(advertised).toEqual([]);
     made[0].emit('connection');
-    expect(advertised).toEqual(['/initialpose', '/nav/command', '/robot/command', '/servo/command', '/trajectory_execution_event']);
+    expect(advertised).toEqual(['/initialpose', '/joint_trajectory', '/trajectory_execution_event']);
   });
 
   it('open while connected or connecting does nothing', () => {

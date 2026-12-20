@@ -67,11 +67,12 @@ FROM base AS core
 # zeroconf: the mdns node.
 # nav2_msgs / moveit_msgs: rosbridge here carries the screen's Nav2 goals and MoveIt
 # plans to the nav / plan containers, so it needs their message types.
+# cryptography 51.0.1: aiortc's DTLS handshake gets no answer and no video comes (50.0.2 works).
 RUN apt-get update && apt-get install -y --no-install-recommends \
       ros-humble-nav2-msgs ros-humble-moveit-msgs \
       libsrtp2-dev libopus-dev libvpx-dev pkg-config \
     && rm -rf /var/lib/apt/lists/* \
-    && python3 -m pip install --no-cache-dir aiortc zeroconf
+    && python3 -m pip install --no-cache-dir aiortc 'cryptography<51' zeroconf
 COPY --from=ws ${SMABO_WS} ${SMABO_WS}
 # The screen, outside the source tree (docker-compose mounts the repo over src/)
 COPY --from=ui /web/dist /opt/smabo_ui

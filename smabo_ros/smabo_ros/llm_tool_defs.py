@@ -1,6 +1,6 @@
 """What llm_tools offers the LLM, without ROS: definitions, named places, arm poses.
 
-A tool definition has the shape of an MCP tool (smabo-protocol's ``/tools``).
+A tool definition has the fields of a Tool message (smabo-protocol's ``/tools/list``).
 """
 
 from __future__ import annotations
@@ -12,18 +12,18 @@ import xml.etree.ElementTree as ET
 
 from .nav_maps import check_name
 
-NAV_TIMEOUT_S = 300
-ARM_TIMEOUT_S = 60
+NAV_TIMEOUT_S = 300.0
+ARM_TIMEOUT_S = 60.0
 MAX_PLACES = 100
 
 
 def _tool(name: str, description: str, props: dict | None = None, required: list[str] | None = None,
-          moves: bool = False, timeout_s: int = 10) -> dict:
+          moves: bool = False, timeout_s: float = 10.0) -> dict:
     schema = {"type": "object", "properties": props or {}}
     if required:
         schema["required"] = required
-    return {"name": name, "description": description, "inputSchema": schema,
-            "_meta": {"smabo/moves": moves, "smabo/timeout_s": timeout_s}}
+    return {"name": name, "description": description, "input_schema": json.dumps(schema, ensure_ascii=False),
+            "moves": moves, "timeout_s": timeout_s}
 
 
 def nav_tools(place_names: list[str]) -> list[dict]:
@@ -111,13 +111,3 @@ def save_place(maps_dir: str, map_name: str, name: str, x: float, y: float, yaw:
 
 def yaw_of(q) -> float:
     return math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z))
-
-
-def result(call_id: str, status: str, reason: str | None = None, content: str | None = None) -> str:
-    """``/tool/result``'s data."""
-    out = {"id": call_id, "status": status}
-    if reason is not None:
-        out["reason"] = reason
-    if content is not None:
-        out["content"] = content
-    return json.dumps(out, ensure_ascii=False)

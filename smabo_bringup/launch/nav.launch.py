@@ -12,7 +12,7 @@ slam_toolbox .yaml.
 
 nav_manager runs either SLAM (mapping; Cartographer by default) or
 map_server+AMCL (navigation) and switches between them on request from
-smabo-ros's control screen (its Navigation tab, /nav/command).
+smabo-ros's control screen (its Navigation tab; nav_manager's services).
 
 Arguments:
   robot     the robot model (default: $SMABO_ROBOT, else base).
@@ -81,7 +81,7 @@ def _launch_setup(context):
         limits = robot_limits.loads(LaunchConfiguration("limits").perform(context))
         nav2_params = fitted(nav2_params, limits)
         if limits:
-            what += f" within the robot's limits {limits.get('base')}"
+            what += f" within the robot's limits {limits.get('mobile_robot')}"
     map_ = LaunchConfiguration("map").perform(context)
     return [
         LogInfo(msg=f"robot {cfg['name']}: {what}"),

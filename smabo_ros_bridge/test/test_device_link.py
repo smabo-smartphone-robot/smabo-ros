@@ -1,16 +1,14 @@
 """device_link: a ROS 2 driver as a device of the server (no ROS needed)."""
-import json
-
 import pytest
 
 from smabo_ros_bridge import device_link as dl
 
 J = {"type": "revolute", "min": -1.5, "max": 1.5, "enabled": True, "reads_position": True}
-DRIVER = {"base": {"on": True, "max_linear": 0.2, "max_angular": 1.0},
+DRIVER = {"has_mobile_robot": True, "mobile_robot": {"enabled": True, "max_linear": 0.2, "max_angular": 1.0},
           "joints": [{**J, "name": "a", "max_speed": 0.5}, {**J, "name": "b"},
                      {**J, "name": "grip", "type": "prismatic", "min": 0.0, "max": 0.04}],
           "controllers": [{"action": "arm/follow", "type": "FollowJointTrajectory", "joints": ["a", "b"]},
-                          {"action": "hand/cmd", "type": "GripperCommand", "joints": ["grip"]}]}
+                          {"action": "hand/cmd", "type": "GripperCommand", "joints": ["grip"]}], "arms": []}
 
 
 def cmd(**want):
@@ -20,16 +18,16 @@ def cmd(**want):
 def test_only_the_part_whose_driver_is_there():
     assert dl.ready(DRIVER, False, False, set()) is None
     arm = dl.ready(DRIVER, False, False, {"arm/follow"})
-    assert arm["base"] is None and [j["name"] for j in arm["joints"]] == ["a", "b"]
+    assert arm["mobile_robot"] is None and [j["name"] for j in arm["joints"]] == ["a", "b"]
     base = dl.ready(DRIVER, True, True, set())
-    assert base["base"]["measured"] is True and base["joints"] == []
+    assert base["mobile_robot"]["measured"] is True and base["joints"] == []
 
 
 def test_first_frames():
     f = dl.first_frames(dl.ready(DRIVER, True, False, set()), "c", "1", "p1")
     assert f[0]["topic"] == "/esp32/hello"
-    assert json.loads(f[1]["msg"]["data"])["program"] == "p1"
-    assert [x["topic"] for x in f[2:]] == ["/esp32/base"]   # no joints to speak of
+    assert f[1]["msg"]["program"] == "p1"
+    assert [x["topic"] for x in f[2:]] == ["/esp32/mobile_robot_info"]   # no joints to speak of
 
 
 def test_what_is_added_needs_no_new_connection():
@@ -40,8 +38,8 @@ def test_what_is_added_needs_no_new_connection():
     assert not dl.only_adds(None, base) and not dl.only_adds(base, None)
 
 
-def test_the_base_stays_within_its_limits_and_stops_when_commands_end():
-    b = dl.BaseLink(DRIVER["base"])
+def test_the_mobile_robot_stays_within_its_limits_and_stops_when_commands_end():
+    b = dl.DriveLink(DRIVER["mobile_robot"])
     assert b.command({"linear": {"x": 1.0}, "angular": {"z": -3}}, 10.0) == (0.2, -1.0)
     assert not b.overdue(10.4)
     assert b.overdue(10.6) and not b.overdue(10.7)   # once
@@ -88,3 +86,15 @@ def test_range_gripper_and_a_lost_server():
     a.command(cmd(a=0.0))
     a.lost()
     assert a.due(5.0) == []
+
+
+def test_the_arm_is_told_once_all_its_joints_can_move():
+    step = {"xyz": [0.0] * 3, "rpy": [0.0] * 3, "axis": [0.0] * 3}
+    arm = {"name": "arm", "steps": [{**step, "joint": "a"}, {**step, "joint": ""}, {**step, "joint": "b"}]}
+    with_arm = {**DRIVER, "arms": [arm]}
+    assert dl.ready(with_arm, False, False, {"arm/follow"})["arms"] == [arm]
+    assert dl.ready(with_arm, True, False, {"hand/cmd"})["arms"] == []
+
+
+def test_no_speed_limit_told():
+    assert dl.DriveLink({"max_linear": 0.0}).command({"linear": {"x": 1.0}}, 0.0) == (1.0, 0.0)
