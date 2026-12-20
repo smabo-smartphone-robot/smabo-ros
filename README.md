@@ -43,7 +43,7 @@ ESP32 とブラウザ（smabo-web）はスマホにつなぎます。
 |-----------|------------|------|
 | `smabo_interfaces` | ament_cmake | カスタムメッセージ（smabo-app とやり取りする型は smabo-protocol の `gen.py` が生成。`/robot/state`・`/nav/state` などは smabo-ros のもの）、サービス（`GetFile.srv` = URDF / SRDF / メッシュの取得、`SaveMap.srv` など）、アクション（`Say`・`SetExpression`） |
 | `smabo_ros_bridge` | ament_python | `hub_bridge`（smabo-app のサーバー ⇄ ROS 2。下記「smabo-app とのつなぎ方」）。送信元 prefix とトピックの表 `protocol_gen.py`（smabo-protocol の `gen.py` が生成） |
-| `smabo_ros`  | ament_python | `odom_node`（smabo-app の `/odom` を ROS の時刻に直して `/odom`+tf。`odom_source:=ros` では `/wheel_vels` から自分で計算）、`servo_trajectory_bridge`（MoveIt の FollowJointTrajectory→`/joint_trajectory`）、`webrtc_camera_node`（smabo-app の WebRTC 映像を終端し `sensor_msgs/Image`＝`/camera/image_raw` を publish）、`robot_model_server`（URDF / SRDF / メッシュを `/smabo/get_file` で rosbridge クライアントへ提供）、`llm_tools`（Nav2 と MoveIt2 を smabo-app の LLM のツールにする） |
+| `smabo_ros`  | ament_python | `odom_node`（smabo-app の `/odom` を ROS の時刻に直して `/odom`+tf。`odom_source:=ros` では `/wheel_vels` から自分で計算）、`servo_trajectory_bridge`（MoveIt の FollowJointTrajectory→`/joint_trajectory`。`/joint_states` を見て、目標に着いたら成功、着かなければ失敗を返す）、`webrtc_camera_node`（smabo-app の WebRTC 映像を終端し `sensor_msgs/Image`＝`/camera/image_raw` を publish）、`robot_model_server`（URDF / SRDF / メッシュを `/smabo/get_file` で rosbridge クライアントへ提供）、`llm_tools`（Nav2 と MoveIt2 を smabo-app の LLM のツールにする） |
 | `smabo_description` | ament_cmake | URDF/xacro ロボットモデル。smabo-hardware の STEP から生成したメッシュ（`scripts/split_smabo_meshes.py`）。共通の `base_link` に arm / hand / breadboard / tt_motor / neck を xacro 引数で取り付け。ロボットの構成（`robots/*.yaml`） |
 | `smabo_moveit_config` | ament_cmake | MoveIt2 設定（SRDF は xacro。`arm` グループ＝`arm_joint_1..3`（位置のみの IK）、`gripper`＝`arm_joint_4`、`head`＝`head_pan`（`mount:=neck` 時）） |
 | `smabo_navigation` | ament_cmake | Nav2 設定（costmap は `/scan`、AMCL/SLAM、プレースホルダ地図）。`nav_manager`（SLAM↔AMCL 切替・地図保存）は `smabo_ros` |
@@ -92,7 +92,7 @@ flowchart TB
   接続確認にある外部端末の一覧では、`hub_bridge` がつながっているかを確かめられます。
 - 画像処理（顔・色・ArUco・QR と追従）と音声認識はスマホ（smabo-app）が行います。
   自分で ROS 2 のノードを書いて画像や音声を扱うための経路として、次の 2 つを残しています。
-  - カメラ: `webrtc_camera_node` が `/camera/image_raw`（`sensor_msgs/Image`）を出します。
+  - カメラ: `webrtc_camera_node` が `/camera/image_raw`（`sensor_msgs/Image`）と `/camera/camera_info`（`sensor_msgs/CameraInfo`）を出します。
   - 音声: smabo-app の設定（音声）「外部に送信するデータ」で「音声データ」を選ぶと、話した言葉を録音して
     `/speech/audio`（`smabo_interfaces/SpeechAudio`、WAV）で送ります（スマホで音声認識をするときは、Android 13 以上だけです）。
 
@@ -151,7 +151,7 @@ ros2 launch smabo_ros_bridge bridge.launch.py hub_url:=ws://192.168.1.20:9090/
 
 ## Docker で起動（推奨）
 
-ROS 2 Humble・Nav2・MoveIt2・rosbridge を含む環境を Docker で用意します。コンテナは **core**・**nav**（Nav2）・
+ROS 2 Jazzy・Nav2・MoveIt2・rosbridge を含む環境を Docker で用意します。コンテナは **core**・**nav**（Nav2）・
 **plan**（MoveIt2）の 3 つに分かれていて、どれも起動したままです。
 
 ```bash
@@ -248,10 +248,11 @@ SG90・MG996R・TT モータ・DG01D-E・車輪・キャスター・LD19 は STE
 
 ## ローカル（ネイティブ ROS 2）で起動
 
-ROS 2 Humble がインストール済みなら、付属スクリプトで odom 単体を起動できます。
+ROS 2 Jazzy（Ubuntu 24.04）がインストール済みなら、付属スクリプトで odom 単体を起動できます。
 フルスタックは上記 Docker を推奨します。
 
 ```bash
+rosdep install -y -i --from-paths .   # 必要なパッケージを入れる（package.xml のとおり）
 ./build.sh        # ワークスペース作成＋リンク＋colcon build（全パッケージ）
 source ~/smabo_ws/install/setup.bash
 
@@ -268,7 +269,7 @@ ros2 launch smabo_ros camera.launch.py           # カメラ（/camera/image_raw
 
 | ノード / トピック | 入力 | 出力 |
 |---|---|---|
-| `webrtc_camera_node` | WebRTC 映像（smabo-app。シグナリングは `/webrtc/*`） | `sensor_msgs/Image`（`/camera/image_raw`、bgr8） |
+| `webrtc_camera_node` | WebRTC 映像（smabo-app。シグナリングは `/webrtc/*`） | `sensor_msgs/Image`（`/camera/image_raw`、bgr8）、`sensor_msgs/CameraInfo`（`/camera/camera_info`） |
 | `/speech/audio` | smabo-app の設定（音声）「外部に送信するデータ」で「音声データ」を選んだとき、話した言葉の録音 | `smabo_interfaces/SpeechAudio`（WAV）。認識した文字を `/speech_to_text` に publish すると、smabo-app 経由で smabo-web に届きます |
 
 #### 音声認識のノードを作る
@@ -294,6 +295,12 @@ node.create_subscription(SpeechAudio, "/speech/audio", heard, 10)
 
 `webrtc_camera_node` の `capture_fps`（既定 30、1〜30）で、`/camera/image_raw` に出す頻度を変えられます
 （`camera.launch.py capture_fps:=10`）。smabo-app は、ブリッジがつながっていて、設定（カメラ）の「外部に送信するデータ」で「映像」がオンのときだけ映像を送ります。
+
+画像の frame は `camera_optical_frame`、`/imu/data` の frame は `imu_link` で、どちらも URDF（`smabo_base.xacro`）にあります。位置は標準的な大きさのスマホをホルダーに付けたときの値です。
+スマホの上端が、ロボットから見て右に来る向きで付けたときは、`smabo.urdf.xacro` の `phone_top` を `right` にします。
+
+`/camera/camera_info` は、はじめは校正なし（`k` がすべて 0）です。[camera_calibration](https://docs.ros.org/en/jazzy/p/camera_calibration/) で校正して「COMMIT」を押すと
+`~/smabo-robot/camera_info/phone.yaml` に保存し、次からも使います（画像の大きさが校正したときと違うときは、校正なしに戻します）。
 
 オドメトリ（車輪の速さから位置と向きを出す計算）は、画像処理や音声認識と同じく、smabo-app で計算した結果を使うか、
 元のデータ（車輪の速さ）を受け取って smabo-ros で計算するかを選べます（`bringup.launch.py` の `odom_source`）。
@@ -439,7 +446,7 @@ zip の中のファイルは、置き場所によらず、名前と中身で探�
 - 同じ名前でアップロードし直すと置き換わります。その機能が動いていれば、新しいファイルで起動し直します。
 - パッケージの URDF はロボット全体なので、ほかのモデルと合わせられません。両方の機能が動いているときは、ナビゲーションのモデルの URDF が
   使われ、もう片方に警告が出ます。
-- 画面に認証はないので、同じ LAN の誰でもアップロードできます。
+- 画面に認証はないので、同じ LAN の誰でもアップロードできます。ほかのサイトのページからの操作は受け付けません（rosbridge も同じです）。
 
 ## 地図作成からナビゲーションまで
 
@@ -452,7 +459,7 @@ nav コンテナでは、Nav2 のナビゲーションサーバ（planner / cont
 | `navigation` | nav2_bringup `localization_launch.py`（map_server＋AMCL） | 保存済み地図と AMCL |
 | `off` | なし | なし（`/odom` のみで手動走行） |
 
-SLAM は Cartographer を使います。slam_toolbox（Humble）は、ロボットが一定距離（`minimum_travel_distance`）
+SLAM は Cartographer を使います。slam_toolbox は、ロボットが一定距離（`minimum_travel_distance`）
 進むまでスキャンを取り込まないので、その場回転の向きを車輪オドメトリだけで決めてしまいます。
 回転中にずれた向きを、次に進んだときのスキャン照合（±20° ほど）で直しきれないと地図が崩れます。
 Cartographer はスキャンごと（向きが 1° 変わるごと）に照合するので、その場回転も LiDAR で追従します。
@@ -499,7 +506,7 @@ Docker のイメージを作るときにビルドされ（`docker/Dockerfile` �
   アクションに対応していない場合は、計画した軌道を `/joint_trajectory` へ直接送れます。
 
 画面は、自分を配った PC の rosbridge（`<PC>:9090`）に開いたときに接続します。画面を手元で直すときは
-`cd web && npm install && npm run dev` で開発サーバーを動かし、`?rosbridge=<PC>:9090` で接続先を指定します。
+`cd web && npm ci && npm run dev` で開発サーバーを動かし、`?rosbridge=<PC>:9090` で接続先を指定します。
 
 > **TF**: Navigation の表示は `/tf`・`/tf_static` を rosbridge で直接購読して配置するため、
 > `tf2_web_republisher` は不要です。

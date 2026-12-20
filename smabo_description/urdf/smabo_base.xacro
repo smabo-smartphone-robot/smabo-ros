@@ -43,6 +43,36 @@
     <xacro:smabo_mesh_link name="base_link" module="smabo_base" material="smabo_base" mass="0.30"/>
   </xacro:macro>
 
+  <!-- The smartphone in the front holder, in landscape, screen forward. Positions are those
+       of a 150 x 72 x 8 mm phone; they differ a little with the phone.
+         top : where the phone's top edge (front camera) is, seen from the robot: left | right
+       imu_link              the phone's own axes (REP 145): x to its right edge, y to its
+                             top, z out of the screen; frame of /imu/data
+       camera_link           the front camera, x = where it looks
+       camera_optical_frame  the same, z = where it looks, x = right, y = down (REP 103);
+                             frame of /camera/image_raw -->
+  <xacro:macro name="smabo_phone" params="top:=left">
+    <xacro:property name="side" value="${-1 if top == 'right' else 1}"/>
+    <link name="imu_link"/>
+    <joint name="imu_joint" type="fixed">
+      <parent link="base_link"/>
+      <child  link="imu_link"/>
+      <origin xyz="0.058 0 0.050" rpy="${0 if side == 1 else pi} ${side * pi / 2} 0"/>
+    </joint>
+    <link name="camera_link"/>
+    <joint name="camera_joint" type="fixed">
+      <parent link="base_link"/>
+      <child  link="camera_link"/>
+      <origin xyz="0.062 ${side * 0.065} 0.050" rpy="0 0 0"/>
+    </joint>
+    <link name="camera_optical_frame"/>
+    <joint name="camera_optical_joint" type="fixed">
+      <parent link="camera_link"/>
+      <child  link="camera_optical_frame"/>
+      <origin xyz="0 0 0" rpy="${-pi / 2} 0 ${-pi / 2}"/>
+    </joint>
+  </xacro:macro>
+
   <!-- rear breadboard / PCA9685 mounts (smabo_base_breadboard.step), used by the
        hand, mobile and neck configurations -->
   <xacro:macro name="smabo_breadboard">

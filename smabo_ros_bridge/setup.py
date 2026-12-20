@@ -24,6 +24,7 @@ setup(
     entry_points={
         "console_scripts": [
             "hub_bridge = smabo_ros_bridge.hub_bridge_node:main",
+            "rosbridge = smabo_ros_bridge.rosbridge:main",
             "mdns = smabo_ros_bridge.mdns_node:main",
         ],
     },

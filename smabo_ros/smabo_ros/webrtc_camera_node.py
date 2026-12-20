@@ -5,7 +5,7 @@ frames through it as ``sensor_msgs/CompressedImage`` (base64 JSON) is slow and
 jittery. Instead this node is a **WebRTC peer** (reusing ``webrtc_hub``)
 that receives the phone's video directly (P2P, hardware codec), pulls frames and
 republishes them as a **native ``sensor_msgs/Image``** (``/camera/image_raw``)
-on the DDS bus. Vision / Nav2 consume that with native ROS transport — fast.
+on the DDS bus, each with its ``sensor_msgs/CameraInfo`` (``/camera/camera_info``). Vision / Nav2 consume that with native ROS transport — fast.
 
 Only the small WebRTC **signaling** (SDP / ICE) rides rosbridge, as small
 messages (SessionDescription, IceCandidate, CameraPreview):
@@ -33,6 +33,7 @@ warning and idles (the rest of the graph still runs).
 
 import array
 import asyncio
+import copy
 import json
 import os
 import threading
@@ -41,7 +42,8 @@ import numpy as np
 import rclpy
 from rclpy.node import Node
 
-from sensor_msgs.msg import Image
+from camera_info_manager import CameraInfoManager
+from sensor_msgs.msg import CameraInfo, Image
 from smabo_interfaces.msg import CameraPreview, IceCandidate, SessionDescription
 from std_msgs.msg import String
 
@@ -57,12 +59,24 @@ from smabo_ros_bridge.clock_sync import ClockSync
 _WEB_PEER = "web"
 
 
+def camera_info(calibration: CameraInfo, image: Image) -> CameraInfo:
+    """The CameraInfo of [image]. A calibration of another picture size does not fit it:
+    then, and without one, K is zero (= not calibrated)."""
+    fits = (calibration.width, calibration.height) == (image.width, image.height)
+    info = copy.copy(calibration) if fits else CameraInfo(width=image.width, height=image.height)
+    info.header = image.header
+    return info
+
+
 class WebRtcCameraNode(Node):
     def __init__(self) -> None:
         super().__init__("webrtc_camera")
 
-        self.declare_parameter("frame_id", "camera")
+        self.declare_parameter("frame_id", "camera_optical_frame")
         self.declare_parameter("image_topic", "camera/image_raw")
+        self.declare_parameter("info_topic", "camera/camera_info")
+        # the calibration file; made by camera_calibration through /camera/set_camera_info
+        self.declare_parameter("camera_info_url", "")
         self.declare_parameter("config_topic", "vision/config")
         self.declare_parameter("capture_fps", 30.0)
         # Comma-separated CIDRs whose host ICE candidates are tried first (see
@@ -77,6 +91,10 @@ class WebRtcCameraNode(Node):
 
         self._img_pub = self.create_publisher(
             Image, self.get_parameter("image_topic").value, 10)
+        self._info_pub = self.create_publisher(
+            CameraInfo, self.get_parameter("info_topic").value, 10)
+        self._info = CameraInfoManager(self, "phone", self.get_parameter("camera_info_url").value, "/camera")
+        self._info.loadCameraInfo()
         # Signaling publishers (node → app / web), created up-front.
         self._answer_pub = self.create_publisher(SessionDescription, "webrtc/answer", 10)
         self._offer_pub = self.create_publisher(SessionDescription, "webrtc/preview/offer", 10)
@@ -107,7 +125,7 @@ class WebRtcCameraNode(Node):
         if not self._hub.available:
             self.get_logger().warning(
                 "aiortc が無いため WebRTC カメラ取り込みは無効です。"
-                "pip install aiortc を実行してください。")
+                "python3-aiortc を入れてください（rosdep install）。")
         self.get_logger().info("smabo-ros webrtc_camera node started")
 
     # --------------------------------------------------------------- asyncio
@@ -152,6 +170,7 @@ class WebRtcCameraNode(Node):
         data.frombytes(np.ascontiguousarray(bgr).tobytes())
         msg.data = data
         self._img_pub.publish(msg)
+        self._info_pub.publish(camera_info(self._info.getCameraInfo(), msg))
 
     async def _send_app(self, answer: dict) -> None:
         self._answer_pub.publish(message(SessionDescription, answer))

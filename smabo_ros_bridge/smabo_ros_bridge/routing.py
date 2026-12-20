@@ -20,6 +20,7 @@ go to the hub as ``/ext/<topic>``.
 """
 
 import json
+import math
 import time
 
 from .protocol_gen import (
@@ -109,6 +110,15 @@ def parse(text: str) -> tuple[str, dict] | None:
     if not isinstance(topic, str) or not isinstance(msg, dict):
         return None
     return topic, msg
+
+
+def no_return_as_inf(topic: str, msg: dict) -> dict:
+    """null distances (JSON has no infinity) as +Inf: nothing within reach (REP 117)."""
+    if topic == "/scan" and isinstance(msg.get("ranges"), list):
+        return {**msg, "ranges": [math.inf if r is None else r for r in msg["ranges"]]}
+    if topic == "/range" and "range" in msg and msg["range"] is None:
+        return {**msg, "range": math.inf}
+    return msg
 
 
 class EchoGuard:

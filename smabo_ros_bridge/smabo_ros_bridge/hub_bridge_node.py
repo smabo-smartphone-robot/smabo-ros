@@ -58,7 +58,7 @@ from rclpy.action import ActionClient, ActionServer
 from rclpy.callback_groups import ReentrantCallbackGroup
 from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
-from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
+from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy, qos_profile_sensor_data
 from rosbridge_library.internal import message_conversion, ros_loader
 from smabo_interfaces.action import Say, SetExpression
 from smabo_interfaces.msg import RobotDriver, ToolList
@@ -198,7 +198,7 @@ class HubBridge(Node):
             msg = clock_sync.restamp(msg, self._clocks[device], arrival)
         try:
             inst = ros_loader.get_message_instance(msg_type)
-            message_conversion.populate_instance(msg, inst)
+            message_conversion.populate_instance(routing.no_return_as_inf(topic, msg), inst)
         except Exception as e:  # a field of the wrong shape
             self.get_logger().warning(f"{topic}: {e}", throttle_duration_sec=10.0)
             return
@@ -305,8 +305,8 @@ class OwnDriver:
         self._odom_sent = self._joints_sent = 0.0
         self._pub = node.create_publisher(Twist, DRIVER_CMD, 10)
         node.create_subscription(RobotDriver, "/robot/driver", self._on_driver, latched, callback_group=group)
-        node.create_subscription(Odometry, "/odom", self._on_odom, 10, callback_group=group)
-        node.create_subscription(JointState, "/joint_states", self._on_joints, 10, callback_group=group)
+        node.create_subscription(Odometry, "/odom", self._on_odom, qos_profile_sensor_data, callback_group=group)
+        node.create_subscription(JointState, "/joint_states", self._on_joints, qos_profile_sensor_data, callback_group=group)
         node.create_timer(0.05, self._tick, callback_group=group)
         node.create_timer(1.0, self._look, callback_group=group)
 

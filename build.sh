@@ -3,13 +3,13 @@
 #   colcon ワークスペースを用意し、このリポジトリを src にリンクしてビルドする。
 #
 # 環境変数:
-#   ROS_DISTRO   使用する ROS 2 ディストリ（既定: humble）
+#   ROS_DISTRO   使用する ROS 2 ディストリ（既定: jazzy）
 #   SMABO_WS     ワークスペース（既定: ~/smabo_ws）
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 
-: "${ROS_DISTRO:=humble}"
+: "${ROS_DISTRO:=jazzy}"
 ROS_SETUP="/opt/ros/${ROS_DISTRO}/setup.bash"
 [ -f "$ROS_SETUP" ] || { echo "ROS not found: $ROS_SETUP (set ROS_DISTRO)"; exit 1; }
 # shellcheck disable=SC1090

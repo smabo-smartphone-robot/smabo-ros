@@ -5,7 +5,7 @@
 #   追加引数はそのまま `ros2 launch` に渡る。
 #
 # 環境変数:
-#   ROS_DISTRO        使用する ROS 2 ディストリ（既定: humble）
+#   ROS_DISTRO        使用する ROS 2 ディストリ（既定: jazzy）
 #   SMABO_WS          ワークスペース（既定: ~/smabo_ws）
 #
 # 例:
@@ -16,7 +16,7 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 
 # 1. ROS 2 環境
-: "${ROS_DISTRO:=humble}"
+: "${ROS_DISTRO:=jazzy}"
 ROS_SETUP="/opt/ros/${ROS_DISTRO}/setup.bash"
 [ -f "$ROS_SETUP" ] || { echo "ROS not found: $ROS_SETUP (set ROS_DISTRO)"; exit 1; }
 # shellcheck disable=SC1090

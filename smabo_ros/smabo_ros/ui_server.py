@@ -31,6 +31,7 @@ from rclpy.node import Node
 
 from smabo_ros import robot_config, robot_package
 from smabo_ros.robot_config import ConfigError
+from smabo_ros_bridge.origin import origin_allowed
 
 
 def reserved_names() -> set[str]:
@@ -82,6 +83,9 @@ class _Handler(SimpleHTTPRequestHandler):
         parts = [p for p in url.path.split("/") if p]
         if parts[:2] != ["api", "robots"]:
             return False
+        if not origin_allowed(self.headers.get("Host"), self.headers.get("Origin")):
+            self._send_json(403, {"error": "forbidden"})   # a page of another site
+            return True
         try:
             body = b""
             if method == "POST":

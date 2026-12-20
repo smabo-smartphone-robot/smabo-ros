@@ -3,7 +3,7 @@
 # bringup.launch.py, nav.launch.py or plan.launch.py).
 set -e
 
-source /opt/ros/humble/setup.bash
+source /opt/ros/jazzy/setup.bash
 
 # Shared-memory segments left by Fast DDS from an earlier run of this container
 # (nothing uses them now: see docker/fastdds_udp.xml). No node is running yet.

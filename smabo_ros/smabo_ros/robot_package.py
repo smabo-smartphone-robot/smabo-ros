@@ -568,6 +568,20 @@ def controllers(pkg: dict) -> list[dict]:
     return controllers_of(_load(path_of(pkg, "controllers")))
 
 
+# servers nav2_bringup starts that a package's nav2_params.yaml may leave out
+NAV2_EXTRA = ("collision_monitor", "docking_server", "route_server")
+
+
+def with_nav2_extra(params: dict, smabo: dict) -> dict:
+    """A package's Nav2 parameters, with smabo's for the servers it does not set, and
+    without a map of its own: it would win over the one chosen on the screen."""
+    out = {**{k: smabo[k] for k in NAV2_EXTRA if k in smabo}, **params}
+    own = (out.get("map_server") or {}).get("ros__parameters") or {}
+    if "yaml_filename" in own:
+        out["map_server"] = {"ros__parameters": {k: v for k, v in own.items() if k != "yaml_filename"}}
+    return out
+
+
 def default_ompl(smabo_ompl: dict) -> dict:
     """smabo's OMPL settings without its own groups' entries."""
     return {k: v for k, v in smabo_ompl.items()
@@ -582,7 +596,8 @@ def _read_srdf(pkg: dict) -> str:
 def moveit_params(pkg: dict, name: str, smabo_ompl: dict) -> dict:
     """move_group's parameters for a plan package (the same keys MoveItConfigsBuilder makes)."""
     srdf = _read_srdf(pkg)
-    ompl = _load(path_of(pkg, "ompl")) if pkg["files"].get("ompl") else default_ompl(smabo_ompl)
+    # the package's file over smabo's: one made by MoveIt's Setup Assistant may hold only the planners
+    ompl = {**default_ompl(smabo_ompl), **((_load(path_of(pkg, "ompl")) or {}) if pkg["files"].get("ompl") else {})}
     limits = _load(path_of(pkg, "joint_limits")) or {}
     ctrl = _load(path_of(pkg, "controllers")) or {}
     params = {
