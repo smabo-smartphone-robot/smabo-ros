@@ -1,9 +1,8 @@
 """Commands with a result, and the devices' settings: pure logic, no ROS (tested without ROS).
 
 Commands (protocol.json ``commands``): the bridge sends a goal to the hub as
-``/ext/speech/say`` with ``{"id", <args>}`` (JSON in a std_msgs/String),
-and the phone answers on ``/speech/say/result`` with the same id:
-``{"id", "status", "reason"?}``. The statuses follow ROS 2 actions
+``/ext/speech/say`` (SayCommand: an ``id`` and what to say), and the phone
+answers on ``/speech/say/result`` (CommandResult) with the same id. The statuses follow ROS 2 actions
 (accepted, then succeeded / aborted / rejected). hub_bridge_node wraps each
 command as a ROS 2 action server; this module numbers the goals, matches the
 results and waits for them.
@@ -39,16 +38,9 @@ def result_topics() -> dict[str, str]:
 
 def parse_result(msg: dict) -> tuple[str, str, str] | None:
     """A result message -> (id, status, reason); None if it is not one."""
-    try:
-        body = json.loads(msg.get("data", ""))
-    except (TypeError, ValueError):
+    gid, status, reason = msg.get("id"), msg.get("status"), msg.get("reason")
+    if not isinstance(gid, str) or not gid or status not in FINAL | {ACCEPTED}:
         return None
-    if not isinstance(body, dict):
-        return None
-    gid, status = body.get("id"), body.get("status")
-    if not isinstance(gid, str) or status not in FINAL | {ACCEPTED}:
-        return None
-    reason = body.get("reason")
     return gid, status, reason if isinstance(reason, str) else ""
 
 
@@ -80,9 +72,8 @@ class Commands:
         gid = f"{self._prefix}-{next(self._ids)}"
         with self._lock:
             self._slots[gid] = _Slot()
-        body = {"id": gid, **{a: args.get(a, "") for a in cmd["args"]}}
         frame = {"op": "publish", "topic": f"{EXTENSION_PREFIX}{cmd['goal']}",
-                 "msg": {"data": json.dumps(body, ensure_ascii=False)}}
+                 "msg": {"id": gid, **{a: args.get(a, "") for a in cmd["args"]}}}
         return gid, frame
 
     def is_result(self, topic: str) -> bool:
@@ -169,39 +160,28 @@ def check_json_object(text: str) -> dict:
 class ToolLists:
     """The LLM tools registered from several ROS topics, sent to the hub as one list.
 
-    A list may come with an id ({"id", "tools": [...]}); the hub's /tools/status for the
+    A list may come with an id; the hub's /tools/status for the
     list it went out in carries it."""
 
     def __init__(self) -> None:
         self._lists: dict[str, list] = {}
         self._asked = ("", "")   # (source, id) of a list that came with one and has not been sent
 
-    def put(self, source: str, data: str) -> bool:
-        """``source``'s list replaces what it sent before; False when it is not a list."""
-        try:
-            tools = json.loads(data)
-        except ValueError:
-            return False
-        gid = ""
-        if isinstance(tools, dict):
-            gid, tools = tools.get("id"), tools.get("tools")
-        if not isinstance(tools, list):
-            return False
-        self._lists[source] = tools
-        if isinstance(gid, str) and gid:
-            self._asked = (source, gid)
+    def put(self, source: str, msg: dict) -> None:
+        """``source``'s list (a ToolList's fields) replaces what it sent before."""
+        self._lists[source] = msg["tools"]
+        if msg["id"]:
+            self._asked = (source, msg["id"])
         elif self._asked[0] == source:
             self._asked = ("", "")          # this list took the place of the one that asked
-        return True
 
     @property
     def any(self) -> bool:
         return any(self._lists.values())
 
-    def merged(self) -> str:
-        """/tools' data for the hub: the list, with the id waiting for an answer if any."""
-        tools = [t for ts in self._lists.values() for t in ts]
-        return json.dumps({"id": self._asked[1], "tools": tools} if self._asked[1] else tools, ensure_ascii=False)
+    def merged(self) -> dict:
+        """The ToolList for the hub, with the id waiting for an answer if any."""
+        return {"id": self._asked[1], "tools": [t for ts in self._lists.values() for t in ts]}
 
     def sent(self) -> None:
         """What merged() gave went out: its id is not sent again."""

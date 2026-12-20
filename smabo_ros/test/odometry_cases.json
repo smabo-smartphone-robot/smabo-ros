@@ -1,13 +1,13 @@
 {
  "_comment": [
-  "Odometry test cases: the same /wheel_vel samples must give the same /odom in smabo-app (packages/smabo_hub, odometry.dart)",
+  "Odometry test cases: the same /wheel_vels samples must give the same /odom in smabo-app (packages/smabo_hub, odometry.dart)",
   "and smabo-ros (smabo_ros/odometry_core.py, odom_source:=ros). Each step is [left m/s, right m/s, dt s]; expected[i] is the",
   "result after step i (null: the sample is skipped). Midpoint integration; theta in (-pi, pi]. gen.py copies this file into both repositories."
  ],
  "cases": [
   {
-   "name": "no /base: the defaults (wheel_separation 0.13, odom / base_link)",
-   "base": {},
+   "name": "no /mobile_robot_info: the defaults (wheel_separation 0.13, odom / base_link)",
+   "mobile_robot": {},
    "steps": [
     [
      0.1,
@@ -285,10 +285,8 @@
   },
   {
    "name": "turning in place",
-   "base": {
-    "wheels": {
-     "separation": 0.5
-    }
+   "mobile_robot": {
+    "wheel_separation": 0.5
    },
    "steps": [
     [
@@ -477,20 +475,16 @@
   },
   {
    "name": "an arc, with the frames and covariance from the config",
-   "base": {
-    "wheels": {
-     "separation": 0.12
-    },
-    "odom": {
-     "frame": "odom2",
-     "base_frame": "base_footprint",
-     "covariance": {
-      "pose_xx": 0.01,
-      "pose_yy": 0.02,
-      "pose_aa": 0.03,
-      "twist_vv": 0.04,
-      "twist_ww": 0.05
-     }
+   "mobile_robot": {
+    "wheel_separation": 0.12,
+    "odom_frame": "odom2",
+    "base_frame": "base_footprint",
+    "covariance": {
+     "pose_xx": 0.01,
+     "pose_yy": 0.02,
+     "pose_aa": 0.03,
+     "twist_vv": 0.04,
+     "twist_ww": 0.05
     }
    },
    "steps": [
@@ -860,10 +854,8 @@
   },
   {
    "name": "the heading wraps past pi; a sample with dt <= 0 is skipped",
-   "base": {
-    "wheels": {
-     "separation": 0.1
-    }
+   "mobile_robot": {
+    "wheel_separation": 0.1
    },
    "steps": [
     [

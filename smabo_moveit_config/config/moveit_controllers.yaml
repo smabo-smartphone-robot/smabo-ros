@@ -1,6 +1,6 @@
 # MoveIt executes planned trajectories through FollowJointTrajectory actions.
 # On smabo both actions are served by smabo_ros/servo_trajectory_bridge,
-# which republishes each trajectory as /servo/command for the ESP32 (rosbridge).
+# which republishes each trajectory as /joint_trajectory for the ESP32 (rosbridge).
 moveit_simple_controller_manager:
   controller_names:
     - smabo_arm_controller

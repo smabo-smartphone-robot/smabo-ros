@@ -25,18 +25,31 @@ def test_state_per_stack():
            "arm": {"model": "smabo_arm"}}
     s = robot_state(cfg, [], ASSIGN, {"nav": True, "plan": False}, {"bt_navigator", "nav_runner"},
                     warnings={"plan": ["not ESP32 servos (servos.joints): arm_joint_4"]})
-    assert s["robot"] == "mobile + arm" and s["model"]["arm"] == "true"
-    assert s["stacks"] == {
+    assert s["robot"] == "mobile + arm" and (s["package"], s["mount"]) == ("", "dg01d_e")
+    assert {k: s[k] for k in ("nav", "plan")} == {
         "nav": {"robot": "mobile", "enabled": True, "available": True, "running": True, "warnings": [],
                 "rev": 0},
         "plan": {"robot": "arm", "enabled": False, "available": False, "running": False,
                  "warnings": ["not ESP32 servos (servos.joints): arm_joint_4"], "rev": 0}}
-    assert s["busy"] is False and s["error"] == "" and s["result"] is None
+    assert s["busy"] is False and s["error"] == ""
+    assert s["limits"] == {"max_linear": 0.0, "max_angular": 0.0, "radius": 0.0, "joints": []}
+
+
+def test_the_state_fits_its_message():
+    from smabo_interfaces.msg import RobotState
+    from smabo_ros.msgs import message, values
+
+    robots = [{"name": "arm", "source": "arm", "stacks": {"nav": False, "plan": True}}]
+    limits = {"mobile_robot": {"linear": 0.2}, "joints": {"j1": [-1.0, 1.0, None]}}
+    s = robot_state({"name": "toy", "package": {}}, robots, ASSIGN, {"nav": True, "plan": False}, set(),
+                    warnings={"nav": ["w"]}, revs={"nav": 2}, limits=limits)
+    assert values(message(RobotState, s)) == s
+    assert s["package"] == "toy" and s["robots"] == [{"name": "arm", "source": "arm", "nav": False, "plan": True}]
 
 
 def test_unreadable_model():
     s = robot_state(None, [], ASSIGN, {"nav": False, "plan": False}, set(), error="no robot x")
-    assert s["robot"] == "" and s["model"] == {} and s["error"] == "no robot x"
+    assert s["robot"] == "" and s["mount"] == "none" and s["error"] == "no robot x"
 
 
 def test_a_stack_uses_only_a_model_that_has_it(shipped):
@@ -94,7 +107,7 @@ def test_nav_warnings():
     own = {**nav, "connection": "driver"}
     assert nav_warnings(own, {"max_linear": 0.1}, True) == []
     assert nav_warnings(own, None, False) == [
-        "no driver takes /robot/cmd_vel yet: start the base's ROS 2 driver"]
+        "no driver takes /robot/cmd_vel yet: start the mobile robot's ROS 2 driver"]
 
 
 def test_model_key(tmp_path):
@@ -102,7 +115,7 @@ def test_model_key(tmp_path):
     assert model_key(base) == model_key({**base, "name": "b"})
     assert model_key(base) != model_key({**base, "arm": {"model": "smabo_arm"}})
     # the robot's joint limits are in the URDF; its speed is not
-    assert model_key(base) == model_key(base, {"base": {"linear": 0.2}})
+    assert model_key(base) == model_key(base, {"mobile_robot": {"linear": 0.2}})
     assert model_key(base) != model_key(base, {"joints": {"j1": [-1, 1, None]}})
     src = tmp_path / "p.yaml"
     src.write_text("x")

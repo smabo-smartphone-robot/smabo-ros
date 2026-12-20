@@ -1,0 +1,6 @@
+# The robot model a stack uses (robot_manager: /robot/set_model); it is restarted on it if it runs.
+string stack      # nav | plan
+string robot      # a RobotModel's source
+---
+bool success
+string message

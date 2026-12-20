@@ -12,17 +12,15 @@ all the time (bringup). What changes is who provides the ``map`` frame and the
               saved map: /map from the file, map -> odom from AMCL
   off         neither (e.g. to drive by hand with only /odom)
 
-smabo-ros's control screen drives it over rosbridge (its Navigation tab):
+smabo-ros's control screen drives it over rosbridge (its Navigation tab) with services,
+which answer once it is done (or why not):
 
-  /web/nav/command → /nav/command  std_msgs/String, JSON:
-      {"op": "mapping"}                      start SLAM (a new, empty map)
-      {"op": "save", "name": "room_1"}       save the SLAM map as <maps_dir>/room_1.{yaml,pgm}
-      {"op": "navigate", "name": "room_1"}   localise on a saved map (AMCL)
-      {"op": "stop"}                         neither
-      any of them may carry an "id": /nav/state's result says what became of it
-  /nav/state  std_msgs/String, JSON (on change and every second):
-      {"mode", "map", "maps": [{name, saved, resolution}], "busy", "message", "maps_dir",
-       "result": {"id", "status", "reason"?} | null}   (command_result.py)
+  /nav/start_mapping     std_srvs/Trigger                        start SLAM (a new, empty map)
+  /nav/save_map          smabo_interfaces/SaveMap {name}         save the SLAM map as <maps_dir>/<name>.{yaml,pgm}
+  /nav/start_navigation  smabo_interfaces/StartNavigation {name} localise on a saved map (AMCL)
+  /nav/stop              std_srvs/Trigger                        neither
+
+  /nav/state  smabo_interfaces/NavState (latched; on change and every second)
 
 When switching straight from SLAM to navigation on the map just made, the
 robot's pose in the SLAM map is handed to AMCL as /initialpose, so it can
@@ -34,25 +32,26 @@ docker-compose mounts the host's ~/smabo-maps there).
 
 from __future__ import annotations
 
-import json
 import os
-import queue
 import subprocess
 import threading
 import time
 
 import rclpy
 from geometry_msgs.msg import PoseWithCovarianceStamped
+from rclpy.callback_groups import ReentrantCallbackGroup
 from rclpy.duration import Duration
+from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile
 from rclpy.time import Time
-from std_msgs.msg import String
+from smabo_interfaces.msg import NavState
+from smabo_interfaces.srv import SaveMap, StartNavigation
+from std_srvs.srv import Trigger
 from tf2_ros import Buffer, TransformListener
 
-from .command_result import ABORTED, ACCEPTED, REJECTED, SUCCEEDED, command_id, result
-
 from .child_process import start_group, stop_group
+from .msgs import message
 from .nav_maps import check_name, list_maps, maps_dir, yaml_path
 
 
@@ -97,23 +96,29 @@ class NavManager(Node):
         self.map = ""            # name (saved map) or yaml path of the map in use
         self.busy = False
         self.message = ""
-        self.result: dict | None = None   # of the last command with an id
         self._proc: subprocess.Popen | None = None
         self._last_slam_pose = None
-        self._commands: queue.Queue[dict] = queue.Queue()
+        self._lock = threading.Lock()   # for taking busy
 
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
-        self._state_pub = self.create_publisher(String, "nav/state", latched)
+        self._state_pub = self.create_publisher(NavState, "nav/state", latched)
         self._initpose_pub = self.create_publisher(PoseWithCovarianceStamped, "initialpose", 1)
-        self.create_subscription(String, "nav/command", self._on_command, 10)
+        # a command takes a while (saving up to 40 s): the rest goes on meanwhile
+        group = ReentrantCallbackGroup()
+        for srv, name, do in ((Trigger, "start_mapping", self._do_mapping), (Trigger, "stop", self._do_stop),
+                              (SaveMap, "save_map", self._do_save),
+                              (StartNavigation, "start_navigation", self._do_navigate)):
+            self.create_service(srv, f"nav/{name}", lambda req, res, n=name, d=do: self._answer(n, d, req, res),
+                                callback_group=group)
         self._tf = Buffer(cache_time=Duration(seconds=10))
         self._tf_listener = TransformListener(self._tf, self)
         self.create_timer(1.0, self._publish_state)
 
-        first = {"mapping": {"op": "mapping"}, "off": {"op": "stop"}}.get(
-            val("initial_mode"), {"op": "navigate", "path": val("initial_map")})
-        self._commands.put(first)
-        threading.Thread(target=self._worker, daemon=True).start()
+        mode, start = val("initial_mode"), val("initial_map")
+        first = {"mapping": self._do_mapping, "off": self._do_stop}.get(
+            mode, lambda: self._navigate_on(start))
+        self.busy = True               # until the first one is done
+        threading.Thread(target=lambda: self._run(mode, first), daemon=True).start()
         self.get_logger().info(f"maps in {self.maps_dir}")
 
     # ------------------------------------------------------------------ #
@@ -125,10 +130,11 @@ class NavManager(Node):
             code, self._proc = self._proc.returncode, None
             self._set(message=f"{self.mode} stopped unexpectedly (exit {code})", mode="off", map="")
             return
-        state = {"mode": self.mode, "map": self.map, "maps": list_maps(self.maps_dir),
-                 "busy": self.busy, "message": self.message, "maps_dir": self.maps_dir,
-                 "result": self.result}
-        self._state_pub.publish(String(data=json.dumps(state, ensure_ascii=False)))
+        maps = [{**m, "saved": {"sec": int(m["saved"]), "nanosec": int(m["saved"] % 1 * 1e9)}}
+                for m in list_maps(self.maps_dir)]
+        self._state_pub.publish(message(NavState, {
+            "mode": self.mode, "map": self.map, "maps": maps, "maps_dir": self.maps_dir,
+            "busy": self.busy, "message": self.message}))
 
     def _set(self, **kw) -> None:
         for k, v in kw.items():
@@ -138,57 +144,45 @@ class NavManager(Node):
         self._publish_state()
 
     # ------------------------------------------------------------------ #
-    # commands (handled one at a time off the executor thread)
+    # commands: one at a time
     # ------------------------------------------------------------------ #
-    def _on_command(self, msg: String) -> None:
+    def _answer(self, name: str, do, req, res):
+        with self._lock:
+            taken, self.busy = self.busy, True
+        if taken:
+            res.success, res.message = False, "busy; try again in a moment"
+            return res
+        why = self._run(name, (lambda: do(req.name)) if hasattr(req, "name") else do)
+        res.success, res.message = not why, why or self.message
+        return res
+
+    def _run(self, name: str, do) -> str:
+        """Do it (``busy`` is already taken); why it failed, or ''."""
+        self._publish_state()
+        why = ""
         try:
-            cmd = json.loads(msg.data)
-        except ValueError:
-            self._set(message="nav/command: not JSON")
-            return
-        if not isinstance(cmd, dict) or cmd.get("op") not in ("mapping", "save", "navigate", "stop"):
-            self._reject(cmd, "nav/command: op must be mapping, save, navigate or stop")
-            return
-        if self.busy:
-            self._reject(cmd, "busy; try again in a moment")
-            return
-        self._commands.put(cmd)
+            do()
+        except ValueError as e:
+            why = str(e)
+        except Exception as e:  # keep the manager alive whatever happens
+            self.get_logger().error(f"{name}: {e!r}")
+            why = f"{name} failed: {e}"
+        self._set(busy=False, **({"message": why} if why else {}))
+        return why
 
-    def _reject(self, cmd: object, why: str) -> None:
-        cid = command_id(cmd)
-        self._set(message=why, **({"result": result(cid, REJECTED, why)} if cid else {}))
-
-    def _worker(self) -> None:
-        while rclpy.ok():
-            cmd = self._commands.get()
-            cid = command_id(cmd)
-            self._set(busy=True, **({"result": result(cid, ACCEPTED)} if cid else {}))
-            why = ""
-            try:
-                getattr(self, "_do_" + cmd["op"])(cmd)
-            except ValueError as e:
-                why = str(e)
-            except Exception as e:  # keep the manager alive whatever happens
-                self.get_logger().error(f"{cmd}: {e!r}")
-                why = f"{cmd['op']} failed: {e}"
-            if why:
-                self._set(message=why)
-            # together with the result, so the next command sent on it is not turned away
-            self._set(busy=False, **({"result": result(cid, ABORTED if why else SUCCEEDED, why)} if cid else {}))
-
-    def _do_stop(self, _cmd: dict) -> None:
+    def _do_stop(self) -> None:
         self._stop_child()
         self._set(mode="off", map="", message="navigation off")
 
-    def _do_mapping(self, _cmd: dict) -> None:
+    def _do_mapping(self) -> None:
         self._stop_child()
         self._start_child(slam_command(self.slam_backend, self.slam_params, self.cartographer_config))
         self._set(mode="mapping", map="", message="SLAM started: drive around to build the map")
 
-    def _do_save(self, cmd: dict) -> None:
+    def _do_save(self, name: str) -> None:
         if self.mode != "mapping":
             raise ValueError("save works while building a map (SLAM)")
-        name = check_name(str(cmd.get("name", "")))
+        name = check_name(name)
         base = os.path.join(self.maps_dir, name)
         r = subprocess.run(
             ["ros2", "run", "nav2_map_server", "map_saver_cli", "-f", base, "--ros-args",
@@ -199,15 +193,14 @@ class NavManager(Node):
             raise RuntimeError(f"map_saver failed: {tail[0]}")
         self._set(map=name, message=f"saved map '{name}'")
 
-    def _do_navigate(self, cmd: dict) -> None:
-        if cmd.get("path"):
-            path = cmd["path"]
-            if not os.path.isabs(path) and not path.endswith(".yaml"):
-                path = yaml_path(self.maps_dir, path)
-            label = os.path.splitext(os.path.basename(path))[0]
-        else:
-            label = check_name(str(cmd.get("name", "")))
-            path = yaml_path(self.maps_dir, label)
+    def _do_navigate(self, name: str) -> None:
+        self._navigate_on(check_name(name))
+
+    def _navigate_on(self, path: str) -> None:
+        """``path``: a saved map's name, or a .yaml file."""
+        if not os.path.isabs(path) and not path.endswith(".yaml"):
+            path = yaml_path(self.maps_dir, path)
+        label = os.path.splitext(os.path.basename(path))[0]
         if not os.path.exists(path):
             raise ValueError(f"no such map: {path}")
         # Coming from SLAM on this very map: remember where the robot is so AMCL
@@ -283,8 +276,10 @@ class NavManager(Node):
 def main(args=None) -> None:
     rclpy.init(args=args)
     node = NavManager()
+    executor = MultiThreadedExecutor(num_threads=4)
+    executor.add_node(node)
     try:
-        rclpy.spin(node)
+        executor.spin()
     except KeyboardInterrupt:
         pass
     finally:

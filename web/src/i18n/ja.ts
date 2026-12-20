@@ -49,7 +49,7 @@ export const ja: Record<string, string> = {
   'Plan': '計画',
   'Execute': '実行',
   'Plan & Execute': '計画して実行',
-  'Execute direct (/servo/command)': '直接実行 (/servo/command)',
+  'Execute direct (/joint_trajectory)': '直接実行 (/joint_trajectory)',
   'show planned path': '計画した経路を表示',
   'Send goal direct': '目標を直接送る',
   'no activity yet': 'まだ動きはありません',

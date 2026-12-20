@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
 import { TfTree, type TransformStamped } from './tfTree';
 import { mapPixels, scanPoints, costColor, yawOf } from './navScene';
-import { parseRobotState, type RobotState } from './useRosState';
+import { fromMsg, type RobotState } from './useRosState';
 import { stackSummary } from '../components/StackBar';
 
 const tf = (parent: string, child: string, x: number, y: number, yaw = 0): TransformStamped => ({
@@ -84,24 +84,16 @@ describe('costmap colours and helpers', () => {
 });
 
 describe('robot state', () => {
-  const json = (o: object) => JSON.stringify(o);
   const S = (robot: string, enabled: boolean, running: boolean, available = true, warnings: string[] = []) =>
     ({ robot, enabled, available, running, warnings });
   const st = (nav: ReturnType<typeof S>, plan: ReturnType<typeof S>, over: Partial<RobotState> = {}): RobotState => ({
-    robot: 'mobile', model: {}, robots: [], stacks: { nav, plan }, busy: false, message: '', error: '', ...over,
+    robot: 'mobile', package: '', mount: 'dg01d_e', robots: [], stacks: { nav, plan }, busy: false, message: '', error: '', ...over,
   });
-  it('parses robot_manager JSON and rejects junk', () => {
-    const parsed = parseRobotState(json({ robot: 'mobile + arm', model: { mount: 'dg01d_e' },
-      robots: [{ name: 'arm', source: 'arm', stacks: { nav: false, plan: true } }, { bad: 1 }],
-      busy: false, message: 'start plan',
-      stacks: { nav: { robot: 'mobile', enabled: true, available: true, running: true }, plan: { robot: 'arm', enabled: true, warnings: ['not ESP32 servos (servos.joints): j1', 3] } }, error: '' }));
-    expect(parsed).toEqual({ robot: 'mobile + arm', model: { mount: 'dg01d_e' },
-      robots: [{ name: 'arm', source: 'arm', stacks: { nav: false, plan: true } }],
-      busy: false, message: 'start plan', error: '',
-      stacks: { nav: S('mobile', true, true), plan: S('arm', true, false, false, ['not ESP32 servos (servos.joints): j1', '3']) } });
-    expect(parseRobotState(json({ robot: 'arm', stacks: {} }))?.stacks.plan).toEqual(S('', false, false, false));
-    expect(parseRobotState('nope')).toBeNull();
-    expect(parseRobotState(json({ stacks: {} }))).toBeNull();
+  it('puts the stacks and the models of /robot/state together', () => {
+    const nav = S('mobile', true, true), plan = S('arm', true, false, false, ['not ESP32 servos (servos.joints): j1']);
+    const rest = { robot: 'mobile + arm', package: '', mount: 'dg01d_e', busy: false, message: 'start plan', error: '' };
+    expect(fromMsg({ ...rest, nav, plan, robots: [{ name: 'arm', source: 'arm', nav: false, plan: true }] }))
+      .toEqual({ ...rest, stacks: { nav, plan }, robots: [{ name: 'arm', source: 'arm', stacks: { nav: false, plan: true } }] });
   });
   it('summarises a stack for the status bar', () => {
     expect(stackSummary('disconnected', null, 'nav').tone).toBe('off');

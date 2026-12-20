@@ -233,10 +233,10 @@ def test_arm_shapes(tmp_path):
     want = {"name": "arm", "steps": [
         {"xyz": [0, 0, 0], "rpy": [0, 0, 0], "joint": "j1", "axis": [1, 0, 0]},
         {"xyz": [0.1, 0, 0], "rpy": [0, 0, 1.5], "joint": "j2", "axis": [0, 1, 0]}],
-        "gripper": {"joint": "j3", "open": 0.04, "closed": 0.0}}
+        "gripper_joint": "j3", "gripper_open": 0.04, "gripper_closed": 0.0}
     assert rp.arm_shapes(urdf, srdf) == [want]
     assert rp.arm_shapes(urdf, SRDF) == []   # no end effector: no telling where the tip is
-    assert "gripper" not in rp.arm_shapes(urdf, srdf.replace('name="closed"', 'name="shut"'))[0]
+    assert "gripper_joint" not in rp.arm_shapes(urdf, srdf.replace('name="closed"', 'name="shut"'))[0]
     files = {**PLAN, "toy_description/urdf/toy.urdf": urdf, "toy_moveit_config/config/toy.srdf": srdf}
     assert rp.upload(str(tmp_path), "toy", "plan", zipped(files), connection="driver")["saved"]
     assert rp.driver_arm(rc.load(str(tmp_path / "toy.yaml"))["package"], "toy")["arms"] == [want]

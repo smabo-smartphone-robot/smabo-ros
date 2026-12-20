@@ -7,9 +7,9 @@ map_saver writes and map_server / AMCL load.
 
 from __future__ import annotations
 
+import math
 import os
 import re
-from datetime import datetime, timezone
 
 _NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
 
@@ -50,7 +50,8 @@ def _read_yaml_fields(path: str) -> dict:
 
 
 def list_maps(directory: str) -> list[dict]:
-    """Saved maps, newest first: ``{name, saved, resolution}``."""
+    """Saved maps, newest first: ``{name, saved, resolution}`` (``saved``: unix seconds;
+    ``resolution``: m per cell, 0 when it is not known)."""
     if not os.path.isdir(directory):
         return []
     out = []
@@ -69,13 +70,9 @@ def list_maps(directory: str) -> list[dict]:
             continue                               # half-written or broken
         mtime = os.path.getmtime(path)
         try:
-            res = float(fields.get("resolution", "nan"))
+            res = float(fields.get("resolution", 0))
         except ValueError:
-            res = float("nan")
-        out.append({"name": name, "mtime": mtime,
-                    "saved": datetime.fromtimestamp(mtime, timezone.utc).isoformat(timespec="seconds"),
-                    "resolution": None if res != res else res})
-    out.sort(key=lambda m: m["mtime"], reverse=True)
-    for m in out:
-        del m["mtime"]
+            res = 0.0
+        out.append({"name": name, "saved": mtime, "resolution": res if math.isfinite(res) else 0.0})
+    out.sort(key=lambda m: m["saved"], reverse=True)
     return out

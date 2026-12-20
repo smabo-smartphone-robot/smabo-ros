@@ -1,12 +1,10 @@
-import json
-
 from smabo_ros_bridge import routing
 
 
 def test_device_topics_go_into_ros_under_their_canonical_names():
     t = routing.inbound_table()
     assert t["/scan"] == ("/scan", "sensor_msgs/msg/LaserScan")
-    assert t["/wheel_vel"] == ("/wheel_vel", "smabo_interfaces/msg/WheelVel")
+    assert t["/wheel_vels"] == ("/wheel_vels", "smabo_interfaces/msg/WheelVels")
     assert t["/imu/data"] == ("/imu/data", "sensor_msgs/msg/Imu")
     # raw camera signalling and audio stay available to extensions
     assert t["/webrtc/offer"][0] == "/webrtc/offer"
@@ -16,20 +14,20 @@ def test_device_topics_go_into_ros_under_their_canonical_names():
     assert "/server/info" not in t
     assert t["/odom"] == ("/server/odom", "nav_msgs/msg/Odometry")
     # results made on the phone come in too
-    assert t["/speech/recognized"] == ("/speech/recognized", "smabo_interfaces/msg/SpeechText")
+    assert t["/speech_to_text"] == ("/speech_to_text", "smabo_interfaces/msg/SpeechText")
     assert t["/vision/detections"][0] == "/vision/detections"
 
 
-def test_the_joints_and_the_base_are_kept_for_nodes_that_start_later():
-    for topic in ("/joints", "/base"):
-        assert routing.inbound_table()[topic] == (topic, "std_msgs/msg/String")
+def test_the_joints_and_the_mobile_robot_are_kept_for_nodes_that_start_later():
+    for topic in ("/joint_info", "/mobile_robot_info"):
+        assert routing.inbound_table()[topic][0] == topic
         assert topic in routing.LATCHED
 
 
 def test_ros_commands_go_to_the_hub_with_the_ext_prefix():
     out = routing.outbound_table()
     assert out["/cmd_vel"] == "geometry_msgs/msg/Twist"
-    assert "/servo/command" in out and "/webrtc/answer" in out
+    assert "/joint_trajectory" in out and "/webrtc/answer" in out
     assert "/hello" not in out
     assert routing.publish_frame("/cmd_vel", {"linear": {"x": 0.1}}) == {
         "op": "publish", "topic": "/ext/cmd_vel", "msg": {"linear": {"x": 0.1}}}
@@ -44,7 +42,7 @@ def test_only_the_guarded_topics_go_both_ways():
 def test_first_frames_say_who_we_are():
     frames = routing.first_frames()
     assert frames[0]["topic"] == "/ext/hello"          # the hub reads the role here
-    hello = json.loads(frames[-1]["msg"]["data"])
+    hello = frames[-1]["msg"]
     assert frames[-1]["topic"] == "/ext/hello"
     assert hello["client"] == "smabo-ros-bridge" and hello["protocol"] == routing.PROTOCOL_VERSION
 
@@ -53,22 +51,21 @@ def test_parse_only_takes_publish_frames():
     assert routing.parse('{"op":"publish","topic":"/scan","msg":{"ranges":[]}}') == ("/scan", {"ranges": []})
     assert routing.parse('{"op":"auth","ok":true}') is None
     assert routing.parse("not json") is None
-    assert routing.server_info({"data": '{"server":"smabo-hub"}'}) == {"server": "smabo-hub"}
 
 
 def test_the_phones_text_does_not_come_straight_back():
-    assert routing.both_ways() == {"/speech/recognized"}
+    assert routing.both_ways() == {"/speech_to_text"}
     now = [100.0]
     g = routing.EchoGuard(routing.both_ways(), clock=lambda: now[0])
-    hi = {"data": "こんにちは"}
-    g.came_in("/speech/recognized", hi)
-    assert g.is_echo("/speech/recognized", hi)            # heard back from ROS: dropped
-    assert not g.is_echo("/speech/recognized", hi)        # only once
-    assert not g.is_echo("/speech/recognized", {"data": "ROS の文"})  # a node's own text goes out
-    g.came_in("/speech/recognized", hi)
+    hi = {"id": "", "text": "こんにちは", "error": ""}
+    g.came_in("/speech_to_text", hi)
+    assert g.is_echo("/speech_to_text", hi)            # heard back from ROS: dropped
+    assert not g.is_echo("/speech_to_text", hi)        # only once
+    assert not g.is_echo("/speech_to_text", {"id": "", "text": "ROS の文", "error": ""})  # a node's own text goes out
+    g.came_in("/speech_to_text", hi)
     now[0] += routing.ECHO_S + 0.1
-    assert not g.is_echo("/speech/recognized", hi)        # the same words said again later
-    assert g.tracks("/speech/recognized") and not g.tracks("/scan")
+    assert not g.is_echo("/speech_to_text", hi)        # the same words said again later
+    assert g.tracks("/speech_to_text") and not g.tracks("/scan")
     g.came_in("/scan", {"ranges": []})
     assert not g.is_echo("/scan", {"ranges": []})         # one-way topics are not tracked
 
@@ -77,20 +74,21 @@ def test_web_and_app_commands_are_seen_in_ros_under_observed():
     t = routing.inbound_table()
     assert t["/observed/web/cmd_vel"] == ("/observed/web/cmd_vel", "geometry_msgs/msg/Twist")
     assert t["/observed/app/cmd_vel"][0] == "/observed/app/cmd_vel"            # vision tracking
-    assert t["/observed/web/servo/command"][1] == "trajectory_msgs/msg/JointTrajectory"
+    assert t["/observed/web/joint_trajectory"][1] == "trajectory_msgs/msg/JointTrajectory"
     assert t["/observed/web/speech/say"][0] == "/observed/web/speech/say"
     assert "/observed/app/speech/say" not in t                                  # the app does not send it
     # never the canonical names the robot obeys
     assert all(ros.startswith("/observed/") for k, (ros, _) in t.items() if k.startswith("/observed/"))
 
 
-def test_llm_topics_pass_through_as_json_strings():
+def test_llm_topics_pass_through():
     # ROS nodes can register tools and answer their calls, type to the hub's
-    # conversation host and read its answers (std_msgs/String with JSON / text)
+    # conversation host and read its answers
     out = routing.outbound_table()
-    assert out["/tools"] == out["/tool/result"] == out["/llm/input"] == "std_msgs/msg/String"
+    assert [out[t].split("/")[-1] for t in ("/tools/list", "/tools/result", "/llm/prompt")] == [
+        "ToolList", "ToolResult", "LlmPrompt"]
     t = routing.inbound_table()
-    for topic in ("/tool/call", "/tools/status", "/llm/reply"):
-        assert t[topic] == (topic, "std_msgs/msg/String")
+    for topic, name in (("/tools/call", "ToolCall"), ("/tools/status", "ToolListStatus"), ("/llm/response", "LlmResponse")):
+        assert t[topic] == (topic, f"smabo_interfaces/msg/{name}")
     # only recognised speech goes both ways (the echo guard handles it)
-    assert routing.both_ways() == {"/speech/recognized"}
+    assert routing.both_ways() == {"/speech_to_text"}

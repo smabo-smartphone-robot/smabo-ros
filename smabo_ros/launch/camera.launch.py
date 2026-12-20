@@ -1,7 +1,7 @@
 """Camera: webrtc_camera_node (the phone's camera as /camera/image_raw).
 
 smabo-app sends its camera over WebRTC; the signalling (/webrtc/offer,
-/webrtc/answer, /webrtc/app_ice) comes through the phone's hub and
+/webrtc/answer, /webrtc/ice_candidate) comes through the phone's hub and
 smabo_ros_bridge. This node terminates the video and publishes
 sensor_msgs/Image on /camera/image_raw, for your own image processing in ROS.
 The basic image processing (faces, colours, ArUco, QR) runs in smabo-app.

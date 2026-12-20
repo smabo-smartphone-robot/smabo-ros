@@ -1,0 +1,5 @@
+# Save the map SLAM has built (nav_manager: /nav/save_map). The answer comes once it is written.
+string name
+---
+bool success
+string message

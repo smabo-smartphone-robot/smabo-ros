@@ -15,7 +15,7 @@ Commands smabo-web and smabo-app send (``/cmd_vel`` from a browser,
 never under the canonical names the robot obeys.
 
 Out of ROS, the canonical topics the robot obeys (``/cmd_vel`` from Nav2,
-``/servo/command`` from MoveIt, ``/webrtc/answer`` from webrtc_camera_node ...)
+``/joint_trajectory`` from MoveIt, ``/webrtc/answer`` from webrtc_camera_node ...)
 go to the hub as ``/ext/<topic>``.
 """
 
@@ -41,11 +41,11 @@ HUB_ONLY = frozenset({"/server/info"})
 
 # Made by the server and put into ROS under another name. /odom: smabo-app's
 # odometry; odom_node re-stamps it in ROS time as /odom and publishes the
-# odom -> base_link tf (or, with odom_source:=ros, integrates /wheel_vel itself).
+# odom -> base_link tf (or, with odom_source:=ros, integrates /wheel_vels itself).
 SERVER_TOPICS = {"/odom": "/server/odom"}
 
 # Sent once and on change: kept in ROS for nodes that start later (latched).
-LATCHED = frozenset({"/joints", "/base"})
+LATCHED = frozenset({"/joint_info", "/mobile_robot_info"})
 
 # How long a message put into ROS counts as ours when it comes back.
 ECHO_S = 2.0
@@ -85,12 +85,11 @@ def first_frames(program: str = "") -> list[dict]:
     the protocol number. ``program``: the same as in the device link's (device_link.py).
     """
     frames = []
-    frames.append({"op": "advertise", "topic": f"{EXTENSION_PREFIX}/hello", "type": "std_msgs/msg/String"})
+    frames.append({"op": "advertise", "topic": f"{EXTENSION_PREFIX}/hello", "type": EXTENSION_PUBLISH["/hello"]})
     for topic, msg_type in outbound_table().items():
         frames.append({"op": "advertise", "topic": f"{EXTENSION_PREFIX}{topic}", "type": msg_type})
-    frames.append(publish_frame("/hello", {"data": json.dumps(
-        {"protocol": PROTOCOL_VERSION, "client": CLIENT, "version": VERSION,
-         **({"program": program} if program else {})})}))
+    frames.append(publish_frame("/hello", {"protocol": PROTOCOL_VERSION, "client": CLIENT, "version": VERSION,
+                                           "program": program}))
     return frames
 
 
@@ -115,7 +114,7 @@ def parse(text: str) -> tuple[str, dict] | None:
 class EchoGuard:
     """Keeps a topic that goes both ways from coming straight back.
 
-    /speech/recognized goes both ways: the phone's text comes into ROS, and a
+    /speech_to_text goes both ways: the phone's text comes into ROS, and a
     ROS node may publish its own text there for smabo-web. Without this, the
     bridge would hear the phone's text it just put into ROS and send it back
     to the server, and smabo-web would show it twice.
@@ -152,11 +151,3 @@ class EchoGuard:
 def both_ways() -> set[str]:
     """Topics the bridge both puts into ROS and sends back to the server."""
     return set(inbound_table()) & set(outbound_table())
-
-
-def server_info(msg: dict) -> dict | None:
-    try:
-        info = json.loads(msg.get("data", ""))
-    except (TypeError, ValueError):
-        return None
-    return info if isinstance(info, dict) else None

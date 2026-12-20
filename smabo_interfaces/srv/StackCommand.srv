@@ -1,0 +1,6 @@
+# Start, stop or reload a stack (robot_manager: /robot/start_stack, stop_stack, reload_stack).
+# The answer comes once /robot/state is as asked; a stack that was started still has to come up (running).
+string stack      # nav | plan
+---
+bool success
+string message

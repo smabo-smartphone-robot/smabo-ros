@@ -5,12 +5,12 @@ Offered while the stack they need runs:
   Nav2 on a saved map   where_am_i, remember_place, go_to_place, go_to_position
   MoveIt2               move_arm_to_pose (the poses the robot model's SRDF names)
 
-The list goes to hub_bridge on ``/smabo/tools`` (latched); the bridge adds it to
-what other nodes register on ``/tools`` and sends both to the server. A call comes
-on ``/tool/call`` and is answered on ``/tool/result`` with the same id.
+The list goes to hub_bridge on ``/smabo/tools/list`` (latched); the bridge adds it to
+what other nodes register on ``/tools/list`` and sends both to the server. A call comes
+on ``/tools/call`` and is answered on ``/tools/result`` with the same id.
 
 The server decides whether a tool that moves the robot may be called (its LLM
-settings), lets one run at a time, and sends ``/tool/cancel`` when it must end;
+settings), lets one run at a time, and sends ``/tools/cancel`` when it must end;
 that cancels the Nav2 / MoveIt goal here. So does losing the server
 (``/smabo/hub_connected``).
 """
@@ -30,10 +30,12 @@ from rclpy.duration import Duration
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile
 from rclpy.time import Time
+from smabo_interfaces.msg import NavState, RobotState, ToolCall, ToolCancel, ToolList, ToolResult
 from std_msgs.msg import Bool, String
 from tf2_ros import Buffer, TransformListener
 
 from . import llm_tool_defs as defs
+from .msgs import message
 
 ARM_SPEED = 0.3       # of the joints' limits
 JOINT_TOLERANCE = 0.02   # rad
@@ -51,13 +53,13 @@ class LlmTools(Node):
         self._active: dict[str, dict] = {}
 
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
-        self._tools_pub = self.create_publisher(String, "/smabo/tools", latched)
-        self._result_pub = self.create_publisher(String, "/tool/result", 10)
-        self.create_subscription(String, "/tool/call", self._on_call, 10)
-        self.create_subscription(String, "/tool/cancel", self._on_cancel, 10)
+        self._tools_pub = self.create_publisher(ToolList, "/smabo/tools/list", latched)
+        self._result_pub = self.create_publisher(ToolResult, "/tools/result", 10)
+        self.create_subscription(ToolCall, "/tools/call", self._on_call, 10)
+        self.create_subscription(ToolCancel, "/tools/cancel", self._on_cancel, 10)
         self.create_subscription(Bool, "/smabo/hub_connected", self._on_hub, latched)
-        self.create_subscription(String, "/robot/state", self._on_robot_state, latched)
-        self.create_subscription(String, "/nav/state", self._on_nav_state, latched)
+        self.create_subscription(RobotState, "/robot/state", self._on_robot_state, latched)
+        self.create_subscription(NavState, "/nav/state", self._on_nav_state, latched)
         self.create_subscription(String, "/robot_description_semantic", self._on_srdf, latched)
         self._tf = Buffer(cache_time=Duration(seconds=10))
         self._tf_listener = TransformListener(self._tf, self)
@@ -80,22 +82,19 @@ class LlmTools(Node):
             tools += defs.nav_tools(sorted(self._places))
         if self._running.get("plan"):
             tools += defs.arm_tools(sorted(self._poses))
-        text = json.dumps(tools, ensure_ascii=False)
-        if text != self._sent:
-            self._sent = text
-            self._tools_pub.publish(String(data=text))
+        if tools != self._sent:
+            self._sent = tools
+            self._tools_pub.publish(message(ToolList, {"tools": tools}))
             self.get_logger().info("tools: " + (", ".join(t["name"] for t in tools) or "none"))
 
-    def _on_robot_state(self, msg: String) -> None:
-        stacks = (_json(msg.data) or {}).get("stacks") or {}
-        running = {s: bool(v.get("running")) for s, v in stacks.items() if isinstance(v, dict)}
+    def _on_robot_state(self, msg: RobotState) -> None:
+        running = {"nav": msg.nav.running, "plan": msg.plan.running}
         if running != self._running:
             self._running = running
             self._offer()
 
-    def _on_nav_state(self, msg: String) -> None:
-        s = _json(msg.data) or {}
-        nav = {k: str(s.get(k) or "") for k in ("mode", "map", "maps_dir")}
+    def _on_nav_state(self, msg: NavState) -> None:
+        nav = {"mode": msg.mode, "map": msg.map, "maps_dir": msg.maps_dir}
         if nav != self._nav:
             self._nav = nav
             self._read_places()
@@ -112,23 +111,22 @@ class LlmTools(Node):
         self._offer()
 
     # ── calls ────────────────────────────────────────────────────────────────
-    def _answer(self, call_id: str, status: str, reason: str | None = None, content: str | None = None) -> None:
+    def _answer(self, call_id: str, status: str, reason: str = "", content: str = "") -> None:
         self._active.pop(call_id, None)
-        self._result_pub.publish(String(data=defs.result(call_id, status, reason, content)))
+        self._result_pub.publish(ToolResult(id=call_id, status=status, reason=reason, content=content))
 
-    def _on_call(self, msg: String) -> None:
-        call = _json(msg.data) or {}
-        call_id, name, args = call.get("id"), call.get("name"), call.get("args") or {}
+    def _on_call(self, msg: ToolCall) -> None:
+        call_id, name = msg.id, msg.name
         run = {"where_am_i": self._where, "remember_place": self._remember, "go_to_place": self._go_to_place,
                "go_to_position": self._go_to_position, "move_arm_to_pose": self._arm}.get(name)
-        if not isinstance(call_id, str) or run is None:
+        if not call_id or run is None:
             return                         # another node's tool
         if name == "move_arm_to_pose" and not self._running.get("plan"):
             return self._answer(call_id, "rejected", "MoveIt is not running")
         if name != "move_arm_to_pose" and not self._nav_ready:
             return self._answer(call_id, "rejected", "Nav2 is not running on a saved map")
         try:
-            run(call_id, args)
+            run(call_id, json.loads(msg.args) if msg.args else {})
         except Exception as e:  # noqa: BLE001  (the LLM hears why, the node lives on)
             self.get_logger().error(f"{name}: {e!r}")
             self._answer(call_id, "aborted", f"{type(e).__name__}: {e}")
@@ -254,22 +252,13 @@ class LlmTools(Node):
         if any(c["arm"] and c["cancel"] for c in self._active.values()):
             self._arm_stop_pub.publish(String(data="stop"))
 
-    def _on_cancel(self, msg: String) -> None:
-        c = _json(msg.data) or {}
-        self._cancel(str(c.get("id")), str(c.get("reason") or "cancelled"))
+    def _on_cancel(self, msg: ToolCancel) -> None:
+        self._cancel(msg.id, msg.reason or "cancelled")
 
     def _on_hub(self, msg: Bool) -> None:
         if not msg.data:
             for call_id in list(self._active):
                 self._cancel(call_id, "the server went away")
-
-
-def _json(text: str) -> dict | None:
-    try:
-        d = json.loads(text)
-    except ValueError:
-        return None
-    return d if isinstance(d, dict) else None
 
 
 def main(args=None) -> None:

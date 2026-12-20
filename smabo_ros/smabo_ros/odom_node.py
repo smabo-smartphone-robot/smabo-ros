@@ -2,20 +2,19 @@
 
 Where the odometry comes from (parameter ``source``, bringup ``odom_source``):
 
-  app (default)  smabo-app's server integrates the ESP32's /wheel_vel
+  app (default)  smabo-app's server integrates the ESP32's /wheel_vels
                  (packages/smabo_hub, odometry.dart). hub_bridge puts its /odom
                  into ROS as ``server/odom``, stamped with the phone's clock; this
                  node republishes it on ``odom`` stamped with ROS time.
-  ros            this node integrates ``wheel_vel`` itself (odometry_core, the same
+  ros            this node integrates ``/wheel_vels`` itself (odometry_core, the same
                  integration), with the wheel geometry the server tells
-                 (``base``). For when smabo-app does not compute the
+                 (``/mobile_robot_info``). For when smabo-app does not compute the
                  odometry or does not send it outside: like image processing, the
-                 phone sends the raw data (its "Wheel speeds (/wheel_vel)") instead.
+                 phone sends the raw data (its "Wheel speeds (/wheel_vels)") instead.
 
 Either way the stamp is ROS time, the clock Nav2 / SLAM / AMCL compare tf against.
 """
 
-import json
 import math
 
 import rclpy
@@ -23,10 +22,10 @@ from geometry_msgs.msg import Quaternion, TransformStamped
 from nav_msgs.msg import Odometry
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile
-from std_msgs.msg import String
 from tf2_ros import TransformBroadcaster
 
-from smabo_interfaces.msg import WheelVel
+from smabo_interfaces.msg import MobileRobotInfo, WheelVels
+from smabo_ros.msgs import values
 from smabo_ros.odometry_core import Odometry as OdometryCore, build_pose_covariance, build_twist_covariance
 
 SOURCES = ("app", "ros")
@@ -68,15 +67,6 @@ def odometry_msg(r: dict) -> Odometry:
     return odom
 
 
-def base_info(text: str) -> dict | None:
-    """What the server tells of the base (/base: JSON in a std_msgs/String), or None."""
-    try:
-        base = json.loads(text)
-    except (TypeError, ValueError):
-        return None
-    return base if isinstance(base, dict) else None
-
-
 class OdomNode(Node):
 
     def __init__(self) -> None:
@@ -84,8 +74,8 @@ class OdomNode(Node):
         self.declare_parameter("source", "app")
         self.declare_parameter("publish_tf", True)
         self.declare_parameter("input_topic", "server/odom")      # source:=app
-        self.declare_parameter("wheel_topic", "wheel_vel")        # source:=ros
-        self.declare_parameter("base_topic", "base")              # source:=ros
+        self.declare_parameter("wheel_topic", "wheel_vels")       # source:=ros
+        self.declare_parameter("robot_topic", "mobile_robot_info")  # source:=ros
         self.declare_parameter("output_topic", "odom")
         val = lambda name: self.get_parameter(name).value  # noqa: E731
 
@@ -99,11 +89,11 @@ class OdomNode(Node):
             self.create_subscription(Odometry, val("input_topic"), self._on_odom, 10)
         else:
             self._core = OdometryCore()
-            self.create_subscription(WheelVel, val("wheel_topic"), self._on_wheel, 10)
+            self.create_subscription(WheelVels, val("wheel_topic"), self._on_wheel, 10)
             # kept by the bridge (latched): it comes even when this node starts later
             latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
-            self.create_subscription(String, val("base_topic"), self._on_base, latched)
-        where = "smabo-app" if source == "app" else "wheel_vel, computed here"
+            self.create_subscription(MobileRobotInfo, val("robot_topic"), self._on_robot, latched)
+        where = "smabo-app" if source == "app" else "/wheel_vels, computed here"
         self.get_logger().info(f"smabo-ros odom node started (odometry from {where})")
 
     def _send(self, msg: Odometry) -> None:
@@ -115,12 +105,10 @@ class OdomNode(Node):
     def _on_odom(self, msg: Odometry) -> None:
         self._send(msg)
 
-    def _on_base(self, msg: String) -> None:
-        base = base_info(msg.data)
-        if base:
-            self._core.update_base(base)
+    def _on_robot(self, msg: MobileRobotInfo) -> None:
+        self._core.update_robot(values(msg))
 
-    def _on_wheel(self, msg: WheelVel) -> None:
+    def _on_wheel(self, msg: WheelVels) -> None:
         r = self._core.integrate(msg.left, msg.right, msg.dt)
         if r is not None:
             self._send(odometry_msg(r))

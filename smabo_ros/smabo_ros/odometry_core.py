@@ -3,7 +3,7 @@
 Used by odom_node with ``odom_source:=ros`` (smabo-app's "Compute odometry" off,
 or its /odom not sent outside). Pure: ``integrate()`` returns plain pose/twist
 values and odom_node builds the ROS messages. Wheel geometry, covariance and
-frame names come from what the server tells of the base (``/base``, ``update_base()``).
+frame names come from what the server tells of the robot (``/mobile_robot_info``, ``update_robot()``).
 
 Both integrators are checked against smabo-protocol's odometry_cases.json
 (test/odometry_cases.json here, packages/smabo_hub/test/ in smabo-app), so
@@ -21,31 +21,31 @@ def build_pose_covariance(cov_cfg: dict) -> list[float]:
     Pure value→value; shared by every transport that emits nav_msgs/Odometry.
     """
     c = [0.0] * 36
-    c[0]  = cov_cfg.get("pose_xx", 0.001)
-    c[7]  = cov_cfg.get("pose_yy", 0.001)
+    c[0]  = cov_cfg.get("pose_xx") or 0.001
+    c[7]  = cov_cfg.get("pose_yy") or 0.001
     c[14] = _BIG
     c[21] = _BIG
     c[28] = _BIG
-    c[35] = cov_cfg.get("pose_aa", 0.001)
+    c[35] = cov_cfg.get("pose_aa") or 0.001
     return c
 
 
 def build_twist_covariance(cov_cfg: dict) -> list[float]:
     """Build the 36-element (6x6 row-major) twist covariance for nav_msgs/Odometry."""
     c = [0.0] * 36
-    c[0]  = cov_cfg.get("twist_vv", 0.001)
+    c[0]  = cov_cfg.get("twist_vv") or 0.001
     c[7]  = _BIG
     c[14] = _BIG
     c[21] = _BIG
     c[28] = _BIG
-    c[35] = cov_cfg.get("twist_ww", 0.001)
+    c[35] = cov_cfg.get("twist_ww") or 0.001
     return c
 
 
 class Odometry:
     """Stateful integrator returning raw pose/twist values (no message, no time).
 
-    Call update_base() when /base changes and integrate() on each /wheel_vel
+    Call update_robot() when /mobile_robot_info changes and integrate() on each /wheel_vels
     sample; the caller turns the returned values into whatever message its
     transport needs.
     """
@@ -54,11 +54,11 @@ class Odometry:
         self.x     = 0.0
         self.y     = 0.0
         self.theta = 0.0
-        self._base: dict = {}
+        self._robot: dict = {}
 
-    def update_base(self, base: dict) -> None:
-        """Wheel geometry / covariance / frame names, as in /base."""
-        self._base = base
+    def update_robot(self, robot: dict) -> None:
+        """Wheel geometry / covariance / frame names, as in /mobile_robot_info (0 or empty: not told)."""
+        self._robot = robot
 
     def integrate(self, v_left: float, v_right: float, dt: float) -> dict | None:
         """Integrate one wheel-velocity sample into the pose.
@@ -84,7 +84,7 @@ class Odometry:
         if dt <= 0:
             return None
 
-        sep = (self._base.get("wheels") or {}).get("separation") or 0.13
+        sep = self._robot.get("wheel_separation") or 0.13
 
         d_l = v_left  * dt
         d_r = v_right * dt
@@ -96,14 +96,13 @@ class Odometry:
         self.theta += d_theta
         self.theta  = math.atan2(math.sin(self.theta), math.cos(self.theta))
 
-        odom = self._base.get("odom") or {}
         return {
             "x":          self.x,
             "y":          self.y,
             "theta":      self.theta,
             "vx":         d_center / dt,
             "wz":         d_theta  / dt,
-            "cov":        odom.get("covariance") or {},
-            "odom_frame": odom.get("frame") or "odom",
-            "base_frame": odom.get("base_frame") or "base_link",
+            "cov":        self._robot.get("covariance") or {},
+            "odom_frame": self._robot.get("odom_frame") or "odom",
+            "base_frame": self._robot.get("base_frame") or "base_link",
         }

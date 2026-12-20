@@ -1,0 +1,6 @@
+# Localise and navigate on a saved map (nav_manager: /nav/start_navigation).
+# The answer comes once it has started.
+string name
+---
+bool success
+string message

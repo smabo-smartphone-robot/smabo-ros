@@ -23,7 +23,6 @@ later starts wait for Start SLAM / Start Navigation.
 
 from __future__ import annotations
 
-import json
 import os
 import threading
 import time
@@ -31,10 +30,11 @@ import time
 import rclpy
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile
-from std_msgs.msg import String
+from smabo_interfaces.msg import RobotLimits, RobotState
 
 from . import robot_config, robot_limits
 from .child_process import start_group, stop_group
+from .msgs import message, values
 
 
 KEEP = "\0keep"   # robot_manager is switching the model: leave the stack as it is
@@ -44,11 +44,11 @@ REV = "\0rev"   # wanted()'s model + this + rev: a reload (same model) restarts 
 
 
 def wanted(state: dict, stack: str) -> str | None:
-    """The model ``stack`` should run with, from /robot/state; None: stop it; KEEP.
+    """The model ``stack`` should run with, from /robot/state (its fields); None: stop it; KEEP.
     A new ``rev`` (robot_manager's reload: the model's files changed) is part of it."""
     if state.get("busy"):
         return KEEP
-    st = state.get("stacks", {}).get(stack, {})
+    st = state.get(stack) or {}
     if not st.get("enabled") or not st.get("robot"):
         return None
     return f"{st['robot']}{REV}{st['rev']}" if st.get("rev") else st["robot"]
@@ -68,7 +68,7 @@ def launch_env(environ: dict[str, str], first: bool) -> dict[str, str]:
     return env
 
 
-# how long the first start waits for the robot's limits (smabo-app's /base, /joints)
+# how long the first start waits for the robot's limits (smabo-app's /mobile_robot_info, /joint_info)
 LIMITS_WAIT_S = 5.0
 
 
@@ -89,8 +89,8 @@ class StackRunner(Node):
         self._wake = threading.Event()
         self._stop = False
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
-        self._limits_pub = self.create_publisher(String, f"robot/{self._stack}/limits", latched)
-        self.create_subscription(String, "robot/state", self._on_state, latched)
+        self._limits_pub = self.create_publisher(RobotLimits, f"robot/{self._stack}/limits", latched)
+        self.create_subscription(RobotState, "robot/state", self._on_state, latched)
         self._thread = threading.Thread(target=self._loop, daemon=True)
         self._thread.start()
         self.get_logger().info(f"{self._stack}: waiting for the robot model (/robot/state)")
@@ -106,13 +106,9 @@ class StackRunner(Node):
                     return s
         raise SystemExit("stack_runner: pass --ros-args -p stack:=nav|plan")
 
-    def _on_state(self, msg: String) -> None:
-        try:
-            state = json.loads(msg.data)
-        except ValueError:
-            return
-        if isinstance(state.get("limits"), dict):
-            self._limits = robot_limits.for_stack(state["limits"], self._stack)
+    def _on_state(self, msg: RobotState) -> None:
+        state = values(msg)
+        self._limits = robot_limits.for_stack(robot_limits.from_msg_values(state["limits"]), self._stack)
         want = wanted(state, self._stack)
         if want == KEEP:
             return
@@ -146,7 +142,7 @@ class StackRunner(Node):
                 self._proc = start_group(launch_args(self._stack, want, limits),
                                          launch_env(dict(os.environ), self._first))
                 self._running, self._first = want, False
-                self._limits_pub.publish(String(data=robot_limits.dumps(limits)))
+                self._limits_pub.publish(message(RobotLimits, robot_limits.to_msg_values(limits)))
 
     def shutdown(self) -> None:
         self._stop = True

@@ -17,7 +17,7 @@ Composes, in one place:
   - ui_server (smabo_ros)                             → smabo-ros's own control screen (Navigation / Motion
                                                         Plan) on http://<this PC>:<ui_port>/
   - robot_manager (smabo_ros)                         → starts / stops nav and plan, merges their models' URDF
-                                                        (/robot/command, /robot/state)
+                                                        (/robot/start_stack ..., /robot/state)
   - robot_model_server (smabo_ros)                    → URDF / SRDF / meshes for the screen (/smabo/get_file)
   - webrtc_camera (smabo_ros)                         → the phone's camera -> /camera/image_raw
                                                         (image processing itself runs in smabo-app;
@@ -27,9 +27,9 @@ Composes, in one place:
 Arguments:
   robot        the robot configuration (default: $SMABO_ROBOT, else base).
   odom_source  (app) where the wheel odometry comes from: app (smabo-app's /odom,
-               re-stamped in ROS time) | ros (integrated here from /wheel_vel; for
+               re-stamped in ROS time) | ros (integrated here from /wheel_vels; for
                when smabo-app's "Compute odometry" is off or its /odom is not sent
-               outside: turn on "Wheel speeds (/wheel_vel)" there).
+               outside: turn on "Wheel speeds (/wheel_vels)" there).
   hub_url      ws://<phone>:9090/ of smabo-app's hub (default: $SMABO_HUB_URL).
                Empty: no bridge, so no robot topics (smabo-ros always reaches the
                robot through smabo-app).
@@ -98,7 +98,7 @@ def generate_launch_description():
         # --- robot model / TF: the robot configuration's URDF ---
         OpaqueFunction(function=_robot_model),
 
-        # --- odometry: /odom in ROS time + tf (smabo-app's, or from /wheel_vel here) ---
+        # --- odometry: /odom in ROS time + tf (smabo-app's, or from /wheel_vels here) ---
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource(
                 os.path.join(nodes_pkg, "launch", "odom.launch.py")
@@ -157,7 +157,7 @@ def generate_launch_description():
                 ["'", use_rosbridge, "' == 'true' and '", LaunchConfiguration("use_mdns"), "' == 'true'"])),
         ),
 
-        # --- the robot model in use, switched from the screen (/robot/command, /robot/state) ---
+        # --- the robot model in use, switched from the screen (/robot/set_model ..., /robot/state) ---
         Node(
             package="smabo_ros",
             executable="robot_manager",

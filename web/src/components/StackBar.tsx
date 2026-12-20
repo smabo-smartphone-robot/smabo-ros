@@ -2,8 +2,9 @@
 // runs, the robot model it uses, and Start / Stop. Each stack runs in its own
 // container (always up) and is started and stopped on its own, so starting one
 // never stops the other. While not connected, Connect opens smabo-ros's rosbridge.
+import { useState } from 'react';
 import type { ConnStatus } from '../ws/types';
-import { sendRobotCommand, type RobotState, type Stack } from '../ros/useRosState';
+import { sendRobotCommand, type RobotCommand, type RobotState, type Stack } from '../ros/useRosState';
 import { rosClient } from '../ros/ros';
 import { tr } from '../i18n';
 import { AddRobotModel } from './RobotUpload';
@@ -35,7 +36,9 @@ export const STACK_SOFTWARE: Record<Stack, string> = { nav: 'Nav2', plan: 'MoveI
 
 /** The model this stack uses and its Start / Stop. Shown once robot_manager has reported. */
 export function StackControls({ stack, rosStatus, state }: { stack: Stack; rosStatus: ConnStatus; state: RobotState | null }) {
+  const [failed, setFailed] = useState('');
   if (rosStatus !== 'connected' || !state) return null;
+  const send = async (cmd: RobotCommand) => setFailed(await sendRobotCommand(cmd));
   const st = state.stacks[stack];
   const choices = state.robots.filter(r => r.stacks[stack]);
   if (st.robot && !choices.some(r => r.source === st.robot)) {
@@ -48,7 +51,7 @@ export function StackControls({ stack, rosStatus, state }: { stack: Stack; rosSt
         <label htmlFor={`model-${stack}`}>{tr('{stack} uses', { stack: tr(STACK_NAME[stack]) })}</label>
         <span className="model-choice-row">
           <select id={`model-${stack}`} value={st.robot} disabled={state.busy}
-            onChange={e => sendRobotCommand({ op: 'assign', stack, robot: e.target.value })}>
+            onChange={e => send({ op: 'set_model', stack, robot: e.target.value })}>
             {choices.map(r => <option key={r.source} value={r.source}>{r.name}</option>)}
           </select>
           {/* outside the label: clicks in its dialog must not reach the select */}
@@ -57,11 +60,11 @@ export function StackControls({ stack, rosStatus, state }: { stack: Stack; rosSt
       </div>
       {st.enabled
         ? <button className="danger" disabled={state.busy}
-            onClick={() => sendRobotCommand({ op: 'stop', stack })}>{tr('Stop {sw}', { sw })}</button>
+            onClick={() => send({ op: 'stop_stack', stack })}>{tr('Stop {sw}', { sw })}</button>
         : <button className="primary" disabled={state.busy || !st.available}
-            onClick={() => sendRobotCommand({ op: 'start', stack })}>{tr('Start {sw}', { sw })}</button>}
-      {state.error && <span className="model-error">{state.error}</span>}
-      {st.enabled && (st.warnings ?? []).map(w => <span key={w} className="model-warning">⚠ {w}</span>)}
+            onClick={() => send({ op: 'start_stack', stack })}>{tr('Start {sw}', { sw })}</button>}
+      {(state.error || failed) && <span className="model-error">{state.error || failed}</span>}
+      {st.enabled && st.warnings.map(w => <span key={w} className="model-warning">⚠ {w}</span>)}
     </div>
   );
 }

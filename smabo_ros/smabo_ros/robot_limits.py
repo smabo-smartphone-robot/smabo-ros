@@ -2,7 +2,7 @@
 
 How fast the robot drives, its size and how far and fast each joint turns are
 settings of the robot (smabo-web's Config tab). smabo-app's server tells them on
-/base and /joints, so nothing of it has to be written here again:
+/mobile_robot_info and /joint_info, so nothing of it has to be written here again:
 
   nav2_params.yaml   speeds are capped at the robot's, robot_radius covers its size
   URDF, MoveIt       joints get the robot's ranges, speeds are capped at the robot's
@@ -12,8 +12,9 @@ what is used while no robot has told its limits. Uploaded packages are used as
 they are (robot_package checks them instead).
 
 Limits are passed between robot_manager, stack_runner and the launch files as
-JSON: {"base": {"linear", "angular", "radius"}, "joints": {name: [lower, upper,
-speed or null]}}; a part that is not known is left out.
+JSON: {"mobile_robot": {"linear", "angular", "radius"}, "joints": {name: [lower, upper,
+speed or null]}}; a part that is not known is left out. The topics carry them as a
+RobotLimits message (to_msg_values, from_msg_values).
 
 Pure Python (no ROS), like robot_config.
 """
@@ -31,20 +32,18 @@ def _positive(v) -> float | None:
     return float(v) if ok else None
 
 
-def limits(base: dict | None, joints: list | None) -> dict:
-    """From /base and /joints (None: not known yet)."""
+def limits(robot: dict | None, joints: list | None) -> dict:
+    """From /mobile_robot_info and /joint_info (None: not known yet)."""
     out: dict = {}
-    b = base if isinstance(base, dict) else {}
+    b = robot or {}
     found = {"linear": _positive(b.get("max_linear")), "angular": _positive(b.get("max_angular"))}
-    size = b.get("size")
-    if isinstance(size, dict):
+    sides = [_positive(b.get(k)) for k in ("front", "back", "left", "right")]
+    if all(sides):
         # base_link to the farthest corner: it must be clear when the robot turns
-        x, y = (max(_positive(size.get(a)) or 0.0, _positive(size.get(c)) or 0.0)
-                for a, c in (("front", "back"), ("left", "right")))
-        found["radius"] = round(math.hypot(x, y), 3) if x and y else None
+        found["radius"] = round(math.hypot(max(sides[:2]), max(sides[2:])), 3)
     found = {k: v for k, v in found.items() if v is not None}
     if found:
-        out["base"] = found
+        out["mobile_robot"] = found
     js = {}
     for j in joints or []:
         if not isinstance(j, dict) or not isinstance(j.get("name"), str):
@@ -59,9 +58,26 @@ def limits(base: dict | None, joints: list | None) -> dict:
 
 
 def for_stack(lim: dict, stack: str) -> dict:
-    """The part a stack uses: nav the base, plan the joints."""
-    key = {"nav": "base", "plan": "joints"}[stack]
+    """The part a stack uses: nav the mobile robot, plan the joints."""
+    key = {"nav": "mobile_robot", "plan": "joints"}[stack]
     return {key: lim[key]} if lim.get(key) else {}
+
+
+def to_msg_values(lim: dict) -> dict:
+    """RobotLimits' fields."""
+    robot = lim.get("mobile_robot") or {}
+    return {"max_linear": robot.get("linear", 0.0), "max_angular": robot.get("angular", 0.0),
+            "radius": robot.get("radius", 0.0),
+            "joints": [{"name": n, "min": lo, "max": hi, "max_speed": speed or 0.0}
+                       for n, (lo, hi, speed) in (lim.get("joints") or {}).items()]}
+
+
+def from_msg_values(msg: dict) -> dict:
+    """The limits a RobotLimits message tells."""
+    robot = {k: msg[f] for k, f in (("linear", "max_linear"), ("angular", "max_angular"), ("radius", "radius"))
+             if msg.get(f)}
+    joints = {j["name"]: [j["min"], j["max"], j["max_speed"] or None] for j in msg.get("joints") or []}
+    return {**({"mobile_robot": robot} if robot else {}), **({"joints": joints} if joints else {})}
 
 
 def dumps(lim: dict) -> str:
@@ -85,10 +101,10 @@ _ANGULAR = ("max_vel_theta", "rotate_to_heading_angular_vel", "max_rotational_ve
 
 def fit_nav2(params: dict, lim: dict) -> dict:
     """Nav2's parameters with the robot's speeds and size."""
-    base = lim.get("base") or {}
+    robot = lim.get("mobile_robot") or {}
     params = copy.deepcopy(params)
-    linear, angular = base.get("linear", math.inf), base.get("angular", math.inf)
-    radius = base.get("radius", 0.0)
+    linear, angular = robot.get("linear", math.inf), robot.get("angular", math.inf)
+    radius = robot.get("radius", 0.0)
 
     def cap(v, top):
         return max(-top, min(top, v)) if abs(v) > top else v
