@@ -2,15 +2,17 @@
 
 The protocol tables for smabo-ros: smabo_ros_bridge (the server, smabo-app <-> ROS 2),
 EXTENSION_* are what the bridge, as a program
-outside the phone, sends to and receives from the server, with the "/ext" prefix.
+outside the phone, sends to and receives from the server on its ext connection.
 """
 
-PROTOCOL_VERSION = 4
+PROTOCOL_VERSION = 5
 
-SOURCE_PREFIXES: dict[str, str] = {
+# The WebSocket path each role connects to (ws://<server>:9090<path>)
+ENDPOINTS: dict[str, str] = {
     "web": "/web",
     "app": "/app",
     "esp32": "/esp32",
+    "ext": "/ext",
 }
 
 PUBLISH: dict[str, dict[str, str]] = {
@@ -111,8 +113,6 @@ SUBSCRIBE: dict[str, dict[str, str]] = {
 APP_TOPICS: frozenset[str] = frozenset({"/robot_face/expression", "/robot_face/look_at", "/speech/say"})
 FROM_SERVER: frozenset[str] = frozenset({"/odom", "/joint_info", "/mobile_robot_info", "/sensor_info", "/server/info", "/vision/config", "/vision/detections", "/vision/markers", "/speech_to_text", "/webrtc/preview/offer", "/webrtc/answer", "/tools/call", "/tools/cancel", "/camera/snapshot", "/tools/status", "/llm/response"})
 
-EXTENSION_PREFIX = "/ext"
-
 EXTENSION_PUBLISH: dict[str, str] = {
     "/cmd_vel":               "geometry_msgs/msg/Twist",
     "/joint_trajectory":      "trajectory_msgs/msg/JointTrajectory",
@@ -128,6 +128,11 @@ EXTENSION_PUBLISH: dict[str, str] = {
 }
 
 EXTENSION_SUBSCRIBE: dict[str, str] = {
+    "/cmd_vel":                      "geometry_msgs/msg/Twist",
+    "/joint_trajectory":             "trajectory_msgs/msg/JointTrajectory",
+    "/robot_face/expression":        "smabo_interfaces/msg/ExpressionCommand",
+    "/robot_face/look_at":           "geometry_msgs/msg/PoseStamped",
+    "/speech/say":                   "smabo_interfaces/msg/SayCommand",
     "/odom":                         "nav_msgs/msg/Odometry",
     "/wheel_vels":                   "smabo_interfaces/msg/WheelVels",
     "/joint_states":                 "sensor_msgs/msg/JointState",
@@ -154,17 +159,6 @@ EXTENSION_SUBSCRIBE: dict[str, str] = {
     "/tools/cancel":                 "smabo_interfaces/msg/ToolCancel",
     "/tools/status":                 "smabo_interfaces/msg/ToolListStatus",
     "/llm/response":                 "smabo_interfaces/msg/LlmResponse",
-}
-
-OBSERVED_PREFIX = "/observed"
-
-# Commands web / app send, copied to the extension as /observed/<sender><topic> (read only)
-EXTENSION_OBSERVE: dict[str, str] = {
-    "/cmd_vel":               "geometry_msgs/msg/Twist",
-    "/joint_trajectory":      "trajectory_msgs/msg/JointTrajectory",
-    "/robot_face/expression": "smabo_interfaces/msg/ExpressionCommand",
-    "/robot_face/look_at":    "geometry_msgs/msg/PoseStamped",
-    "/speech/say":            "smabo_interfaces/msg/SayCommand",
 }
 
 # Commands with a result: name -> handler role, goal and result topics, goal arguments

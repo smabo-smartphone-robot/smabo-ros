@@ -21,7 +21,7 @@ def is_docker_desktop(kernel_release: str) -> bool:
 
 
 def hub_host(hub_url: str) -> str:
-    """ws://192.168.1.20:9090/ -> 192.168.1.20 ('' when not set)."""
+    """ws://192.168.1.20:9090 -> 192.168.1.20 ('' when not set)."""
     return urlparse(hub_url).hostname or "" if hub_url else ""
 
 

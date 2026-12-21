@@ -24,13 +24,13 @@ def test_the_joints_and_the_mobile_robot_are_kept_for_nodes_that_start_later():
         assert topic in routing.LATCHED
 
 
-def test_ros_commands_go_to_the_hub_with_the_ext_prefix():
+def test_ros_commands_go_to_the_hub_under_the_same_names():
     out = routing.outbound_table()
     assert out["/cmd_vel"] == "geometry_msgs/msg/Twist"
     assert "/joint_trajectory" in out and "/webrtc/answer" in out
     assert "/hello" not in out
     assert routing.publish_frame("/cmd_vel", {"linear": {"x": 0.1}}) == {
-        "op": "publish", "topic": "/ext/cmd_vel", "msg": {"linear": {"x": 0.1}}}
+        "op": "publish", "topic": "/cmd_vel", "msg": {"linear": {"x": 0.1}}}
 
 
 def test_only_the_guarded_topics_go_both_ways():
@@ -41,9 +41,11 @@ def test_only_the_guarded_topics_go_both_ways():
 
 def test_first_frames_say_who_we_are():
     frames = routing.first_frames()
-    assert frames[0]["topic"] == "/ext/hello"          # the hub reads the role here
+    subs = [f["topic"] for f in frames if f["op"] == "subscribe"]
+    assert set(subs) == set(routing.EXTENSION_SUBSCRIBE)            # the server sends only what is asked for
+    assert frames[len(subs)] == {"op": "advertise", "topic": "/hello", "type": "smabo_interfaces/msg/Hello"}
     hello = frames[-1]["msg"]
-    assert frames[-1]["topic"] == "/ext/hello"
+    assert frames[-1]["topic"] == "/hello"
     assert hello["client"] == "smabo-ros-bridge" and hello["protocol"] == routing.PROTOCOL_VERSION
 
 
@@ -70,15 +72,15 @@ def test_the_phones_text_does_not_come_straight_back():
     assert not g.is_echo("/scan", {"ranges": []})         # one-way topics are not tracked
 
 
-def test_web_and_app_commands_are_seen_in_ros_under_observed():
+def test_commands_read_from_the_server_are_seen_in_ros_under_observed():
     t = routing.inbound_table()
-    assert t["/observed/web/cmd_vel"] == ("/observed/web/cmd_vel", "geometry_msgs/msg/Twist")
-    assert t["/observed/app/cmd_vel"][0] == "/observed/app/cmd_vel"            # vision tracking
-    assert t["/observed/web/joint_trajectory"][1] == "trajectory_msgs/msg/JointTrajectory"
-    assert t["/observed/web/speech/say"][0] == "/observed/web/speech/say"
-    assert "/observed/app/speech/say" not in t                                  # the app does not send it
-    # never the canonical names the robot obeys
-    assert all(ros.startswith("/observed/") for k, (ros, _) in t.items() if k.startswith("/observed/"))
+    assert t["/cmd_vel"] == ("/observed/cmd_vel", "geometry_msgs/msg/Twist")
+    assert t["/joint_trajectory"][1] == "trajectory_msgs/msg/JointTrajectory"
+    assert t["/speech/say"][0] == "/observed/speech/say"
+    # never the canonical names the robot obeys, so nothing obeys them twice
+    out = routing.outbound_table()
+    assert not any(ros in out for ros, _ in t.values() if ros != "/speech_to_text")
+    assert "/cmd_vel" not in routing.both_ways()
 
 
 def test_llm_topics_pass_through():
@@ -100,3 +102,10 @@ def test_nothing_in_reach_is_infinity_in_ros():
     assert routing.no_return_as_inf("/range", {"range": None, "max_range": 2.0}) == {"range": inf, "max_range": 2.0}
     assert routing.no_return_as_inf("/range", {"range": 0.3}) == {"range": 0.3}
     assert routing.no_return_as_inf("/imu/data", {"range": None}) == {"range": None}
+
+
+def test_each_connection_uses_the_path_of_its_role():
+    """The server knows the role from the path: the bridge is ext, the device link esp32."""
+    assert routing.endpoint_url("ws://192.0.2.5:9090", "ext") == "ws://192.0.2.5:9090/ext"
+    assert routing.endpoint_url("ws://192.0.2.5:9090/", "esp32") == "ws://192.0.2.5:9090/esp32"
+    assert routing.endpoint_url("wss://h:9090/anything", "ext") == "wss://h:9090/ext"

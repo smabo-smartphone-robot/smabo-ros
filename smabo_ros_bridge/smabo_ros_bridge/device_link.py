@@ -14,9 +14,8 @@ as they move an ESP32's, under the same rules (who drives, stops, limits).
 
 from __future__ import annotations
 
-from .protocol_gen import PROTOCOL_VERSION, PUBLISH, SOURCE_PREFIXES
+from .protocol_gen import PROTOCOL_VERSION, PUBLISH, SUBSCRIBE
 
-PREFIX = SOURCE_PREFIXES["esp32"]   # the devices' side of the server
 CMD_TIMEOUT_S = 0.5                 # as the ESP32's dc.cmd_timeout
 GOAL_EVERY_S = 0.1                  # a slider sends faster than a controller needs goals
 MAX_RAD_S = 1.0472                  # 60 deg/s, what the LLM's tool steps at
@@ -33,13 +32,15 @@ def clamp(v: float, limit: float) -> float:
 
 
 def frame(topic: str, msg: dict) -> dict:
-    return {"op": "publish", "topic": f"{PREFIX}{topic}", "msg": msg}
+    return {"op": "publish", "topic": topic, "msg": msg}
 
 
 def first_frames(driver: dict, client: str, version: str, program: str) -> list[dict]:
-    """What the link says right after connecting. ``program`` is the one in the
+    """What the link says right after connecting: it asks for what a device
+    reads (/cmd_vel, /joint_trajectory ...). ``program`` is the one in the
     bridge's own /hello: the server then does not send it its own data back."""
-    return [{"op": "advertise", "topic": f"{PREFIX}/hello", "type": PUBLISH["esp32"]["/hello"]},
+    return [*({"op": "subscribe", "topic": t, "type": ty} for t, ty in SUBSCRIBE["esp32"].items()),
+            {"op": "advertise", "topic": "/hello", "type": PUBLISH["esp32"]["/hello"]},
             frame("/hello", {"protocol": PROTOCOL_VERSION, "client": client, "version": version,
                              "program": program}),
             *robot_frames(driver)]

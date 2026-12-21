@@ -30,7 +30,7 @@ Arguments:
                re-stamped in ROS time) | ros (integrated here from /wheel_vels; for
                when smabo-app's "Compute odometry" is off or its /odom is not sent
                outside: turn on "Wheel speeds (/wheel_vels)" there).
-  hub_url      ws://<phone>:9090/ of smabo-app's hub (default: $SMABO_HUB_URL).
+  hub_url      ws://<phone>:9090 of smabo-app's hub (default: $SMABO_HUB_URL).
                Empty: no bridge, so no robot topics (smabo-ros always reaches the
                robot through smabo-app).
   use_camera   (true)  start webrtc_camera (/camera/image_raw).
