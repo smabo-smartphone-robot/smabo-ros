@@ -19,6 +19,9 @@ the ESP32 and browsers (smabo-web) connect to the phone.
 `smabo_ros_bridge` in this repository works like Kachaka's PC-side ROS 2 bridge: it
 **connects to smabo-app's server as a client** and turns smabo's messages into ROS 2 topics.
 
+smabo-ros is also one example of an extension that connects to smabo-app's server.
+To make your own, start from the template, [smabo-extension-template](https://github.com/smabo-smartphone-robot/smabo-extension-template/blob/main/README_en.md) (Python; ROS 2 is not needed).
+
 ## What it looks like
 
 **Mapping (SLAM)** — the map grows as the robot drives (8x speed)
