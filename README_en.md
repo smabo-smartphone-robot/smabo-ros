@@ -75,7 +75,7 @@ flowchart TB
     end
     hb --> odom
   end
-  hub <-->|"WebSocket (to /ext and /esp32)"| hb
+  hub <-->|"WebSocket (to /ros and /esp32)"| hb
   hub -.->|"camera (WebRTC)"| cam
   classDef here fill:#fde7c8,stroke:#d9822b,stroke-width:3px,color:#222
   class ros here
@@ -443,7 +443,7 @@ Files are found by name and content, wherever they are in the zip. Two files of 
   the driver to smabo-app as a device (smabo-protocol's README, "How a program outside can also be a device"). An ESP32
   mobile robot and an arm with its own driver work together.
   - The arm's shape for `move_arm` and `set_gripper` is made from the URDF and the SRDF (`end_effector`, and the gripper's `open` and `close` `group_state`s) and told to smabo-app
-  - Nav2's `/cmd_vel` goes through smabo-app, as with an ESP32, and comes out on `/robot/cmd_vel`. A person driving comes first
+  - Nav2's `/cmd_vel` goes through smabo-app, as with an ESP32, and comes out on `/robot/cmd_vel`. Neither it nor driving by hand comes first, so do not drive by hand during navigation
   - Mobile robot: kept within the speeds in `nav2_params.yaml`; stopped when commands break off for 0.5 s or the link to smabo-app is lost
   - Arm: kept within the URDF's ranges, at the slower of the URDF's limit and 60°/s (0.05 m/s for a linear joint); cancelled when
     the link is lost. MoveIt's plans go straight to the driver, not through smabo-app

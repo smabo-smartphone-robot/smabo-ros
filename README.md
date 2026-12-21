@@ -77,7 +77,7 @@ flowchart TB
     end
     hb --> odom
   end
-  hub <-->|"WebSocket（/ext と /esp32 につなぐ）"| hb
+  hub <-->|"WebSocket（/ros と /esp32 につなぐ）"| hb
   hub -.->|"カメラ映像（WebRTC）"| cam
   classDef here fill:#fde7c8,stroke:#d9822b,stroke-width:3px,color:#222
   class ros here
@@ -438,7 +438,7 @@ zip の中のファイルは、置き場所によらず、名前と中身で探�
   - `/odom` と、その TF（`odom → base_link`）を出す。`/scan` とその frame も、自分で出します
 - 専用のドライバーの台車・アームは、smabo-web・LLM のツール（`move`・`turn`・`move_servo`・`move_arm`・`set_gripper`）からも、ESP32 のロボットと同じように動かせます（モデルをその機能で使うように選び、ドライバーが動いていれば、Nav2・MoveIt は止まっていてもかまいません）。
   `hub_bridge` が、ドライバーを smabo-app に「機器」としてつなぎます（smabo-protocol の README「外部のプログラムが機器にもなる方法」）。ESP32 の台車と、専用のドライバーのアームを一緒に使うこともできます。
-  - Nav2 の `/cmd_vel` は、ESP32 のときと同じく smabo-app を通ってから `/robot/cmd_vel` に出ます。人の操作が優先です
+  - Nav2 の `/cmd_vel` は、ESP32 のときと同じく smabo-app を通ってから `/robot/cmd_vel` に出ます。手動の操作とは優先順位がないので、ナビゲーション中は手動で動かさないでください
   - 台車: 速さは `nav2_params.yaml` の上限に収めます。指令が 0.5 秒とぎれるか、smabo-app との通信が切れたら止めます
   - `move_arm`・`set_gripper` に使うアームの形は、URDF と SRDF（`end_effector` と、グリッパーの `open`・`close` の `group_state`）から作って smabo-app に知らせます
   - アーム: 範囲は URDF に収め、速さは URDF の上限と 60°/s（直動は 0.05 m/s）の遅いほうにします。通信が切れたら、動きを取り消します。MoveIt の計画は、smabo-app を通らず、ドライバーに直接届きます

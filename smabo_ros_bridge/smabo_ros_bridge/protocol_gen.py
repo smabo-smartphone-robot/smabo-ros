@@ -2,17 +2,16 @@
 
 The protocol tables for smabo-ros: smabo_ros_bridge (the server, smabo-app <-> ROS 2),
 EXTENSION_* are what the bridge, as a program
-outside the phone, sends to and receives from the server on its ext connection.
+outside the phone, sends to and receives from the server.
 """
 
-PROTOCOL_VERSION = 5
+PROTOCOL_VERSION = 6
 
-# The WebSocket path each role connects to (ws://<server>:9090<path>)
+# The WebSocket path each fixed role connects to (ws://<server>:9090<path>)
 ENDPOINTS: dict[str, str] = {
     "web": "/web",
     "app": "/app",
     "esp32": "/esp32",
-    "ext": "/ext",
 }
 
 PUBLISH: dict[str, dict[str, str]] = {
