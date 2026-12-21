@@ -42,7 +42,7 @@ ESP32 とブラウザ（smabo-web）はスマホにつなぎます。
 | パッケージ | ビルドタイプ | 内容 |
 |-----------|------------|------|
 | `smabo_interfaces` | ament_cmake | カスタムメッセージ（smabo-app とやり取りする型は smabo-protocol の `gen.py` が生成。`/robot/state`・`/nav/state` などは smabo-ros のもの）、サービス（`GetFile.srv` = URDF / SRDF / メッシュの取得、`SaveMap.srv` など）、アクション（`Say`・`SetExpression`） |
-| `smabo_ros_bridge` | ament_python | `hub_bridge`（smabo-app のサーバー ⇄ ROS 2。下記「smabo-app とのつなぎ方」）。送信元 prefix とトピックの表 `protocol_gen.py`（smabo-protocol の `gen.py` が生成） |
+| `smabo_ros_bridge` | ament_python | `hub_bridge`（smabo-app のサーバー ⇄ ROS 2。下記「smabo-app とのつなぎ方」）。接続先のパスとトピックの表 `protocol_gen.py`（smabo-protocol の `gen.py` が生成） |
 | `smabo_ros`  | ament_python | `odom_node`（smabo-app の `/odom` を ROS の時刻に直して `/odom`+tf。`odom_source:=ros` では `/wheel_vels` から自分で計算）、`servo_trajectory_bridge`（MoveIt の FollowJointTrajectory→`/joint_trajectory`。`/joint_states` を見て、目標に着いたら成功、着かなければ失敗を返す）、`webrtc_camera_node`（smabo-app の WebRTC 映像を終端し `sensor_msgs/Image`＝`/camera/image_raw` を publish）、`robot_model_server`（URDF / SRDF / メッシュを `/smabo/get_file` で rosbridge クライアントへ提供）、`llm_tools`（Nav2 と MoveIt2 を smabo-app の LLM のツールにする） |
 | `smabo_description` | ament_cmake | URDF/xacro ロボットモデル。smabo-hardware の STEP から生成したメッシュ（`scripts/split_smabo_meshes.py`）。共通の `base_link` に arm / hand / breadboard / tt_motor / neck を xacro 引数で取り付け。ロボットの構成（`robots/*.yaml`） |
 | `smabo_moveit_config` | ament_cmake | MoveIt2 設定（SRDF は xacro。`arm` グループ＝`arm_joint_1..3`（位置のみの IK）、`gripper`＝`arm_joint_4`、`head`＝`head_pan`（`mount:=neck` 時）） |
@@ -77,7 +77,7 @@ flowchart TB
     end
     hb --> odom
   end
-  hub <-->|"WebSocket（ext、prefix /ext）"| hb
+  hub <-->|"WebSocket（/ext と /esp32 につなぐ）"| hb
   hub -.->|"カメラ映像（WebRTC）"| cam
   classDef here fill:#fde7c8,stroke:#d9822b,stroke-width:3px,color:#222
   class ros here
@@ -121,7 +121,7 @@ smabo-ros の操作画面も、rosbridge にそのままの名前で送ります
 | `/imu/data` | smabo-app | スマホの IMU（100 Hz）。時刻を ROS の時刻に直す |
 | `/initialpose` | smabo-ros の操作画面（rosbridge） | AMCL の初期姿勢 |
 | `/joint_trajectory` | smabo-ros の操作画面（rosbridge）、MoveIt | サーボ直接指令（trajectory_msgs/JointTrajectory） |
-| `/observed/web/cmd_vel` など | smabo-web・smabo-app | smabo-web と smabo-app が送った指令の写し（見るだけ。ロボットは従わない） |
+| `/observed/cmd_vel` など | smabo-web・smabo-app など | サーバーから読んだロボットと app への指令（誰が送ったものでも。見るだけで、ロボットは従わない） |
 
 トピックの表は `smabo_ros_bridge.protocol_gen`（smabo-protocol の `gen.py` が生成）にまとめています。
 
@@ -136,7 +136,7 @@ smabo-ros の操作画面も、rosbridge にそのままの名前で送ります
 
 | パラメータ | 既定 | 説明 |
 |---|---|---|
-| `hub_url` | （空） | `ws://<スマホのアドレス>:9090/`。smabo-app の設定画面にアドレスが出ます |
+| `hub_url` | （空） | `ws://<スマホのアドレス>:9090`。smabo-app の設定画面にアドレスが出ます |
 | `retry_s` | `2.0` | つながらないとき、次に試すまでの秒数 |
 
 つながらないとき・切れたときは、`retry_s` ごとにつなぎ直します。
@@ -145,7 +145,7 @@ smabo-ros の操作画面も、rosbridge にそのままの名前で送ります
 `hub_bridge` が送り返しません（2 秒以内に届いた同じ内容。`routing.EchoGuard`）。
 
 ```bash
-ros2 launch smabo_ros_bridge bridge.launch.py hub_url:=ws://192.168.1.20:9090/
+ros2 launch smabo_ros_bridge bridge.launch.py hub_url:=ws://192.168.1.20:9090
 ```
 
 
@@ -157,7 +157,7 @@ ROS 2 Jazzy・Nav2・MoveIt2・rosbridge を含む環境を Docker で用意し�
 ```bash
 cd ~/github/smabo-repos/smabo-ros
 docker compose build
-SMABO_HUB_URL=ws://192.168.1.20:9090/ docker compose up
+SMABO_HUB_URL=ws://192.168.1.20:9090 docker compose up
 ```
 
 `SMABO_HUB_URL` は smabo-app のサーバーです（アドレスは smabo-app の設定画面に出ます）。
@@ -172,13 +172,13 @@ Nav2・MoveIt2 は、smabo-ros の操作画面の Navigation / Motion Plan タ�
 
 ```bash
 # ナビゲーションだけ使う（plan のコンテナを起動しない）
-SMABO_HUB_URL=ws://192.168.1.20:9090/ docker compose up core nav
+SMABO_HUB_URL=ws://192.168.1.20:9090 docker compose up core nav
 
 # 動作計画だけ、sim で（実機なし。servo_trajectory_bridge が /joint_states を疑似配信）
 SMABO_ROBOT=arm SMABO_PLAN_SIM=true docker compose up core plan
 
 # 保存済みの地図で、起動してすぐナビゲーション
-SMABO_ROBOT=mobile SMABO_MAP=room_1 SMABO_HUB_URL=ws://192.168.1.20:9090/ docker compose up
+SMABO_ROBOT=mobile SMABO_MAP=room_1 SMABO_HUB_URL=ws://192.168.1.20:9090 docker compose up
 
 # 使うコンテナだけビルドする
 docker compose build core nav
@@ -203,7 +203,7 @@ tools/announce_mdns.sh
 |---|---|---|
 | `robot` | `$SMABO_ROBOT` → `base` | 起動したときのロボットのモデル（下記「ロボットのモデルとコンテナ」）。このモデルにある機能は、起動してすぐ動きます |
 | `odom_source` | `app` | 車輪のオドメトリをどこで計算するか。`app`（smabo-app の `/odom` を使う）／ `ros`（`/wheel_vels` から smabo-ros で計算する。上の「オドメトリ」を参照） |
-| `hub_url` | `$SMABO_HUB_URL` →（空） | smabo-app のサーバー（`ws://<スマホ>:9090/`）。空なら `hub_bridge` を起動しません |
+| `hub_url` | `$SMABO_HUB_URL` →（空） | smabo-app のサーバー（`ws://<スマホ>:9090`）。空なら `hub_bridge` を起動しません |
 | `use_camera` / `use_rosbridge` | `true` | `webrtc_camera_node`・rosbridge の起動可否 |
 | `rosbridge_port` | `9090` | rosbridge のポート |
 | `use_ui` | `true` | smabo-ros の操作画面（`ui_server`）を配る（rosbridge を起動するときだけ） |
@@ -256,7 +256,7 @@ rosdep install -y -i --from-paths .   # 必要なパッケージを入れる（p
 ./build.sh        # ワークスペース作成＋リンク＋colcon build（全パッケージ）
 source ~/smabo_ws/install/setup.bash
 
-SMABO_ROBOT=mobile ros2 launch smabo_bringup bringup.launch.py hub_url:=ws://192.168.1.20:9090/   # core
+SMABO_ROBOT=mobile ros2 launch smabo_bringup bringup.launch.py hub_url:=ws://192.168.1.20:9090   # core
 SMABO_ROBOT=mobile ros2 launch smabo_bringup nav.launch.py      # 別の端末で。アームなら plan.launch.py
 ros2 launch smabo_ros odom.launch.py             # odom 単体
 ros2 launch smabo_ros camera.launch.py           # カメラ（/camera/image_raw）だけ

@@ -1,37 +1,35 @@
 """What the bridge sends where: pure logic, no ROS (tested without ROS).
 
 The server in the phone (smabo-app, packages/smabo_hub) speaks a rosbridge v2
-JSON subset. The bridge connects to it as a program outside the phone (role
-``ext``): its own topics carry the ``/ext`` prefix, and the server sends it the
-robot's topics under their canonical names.
+JSON subset. The bridge connects to its ``/ext`` path, as a program outside
+the phone (role ``ext``); topics have the same names both ways.
 
 Into ROS, each topic goes out under its canonical name (``/scan``,
 ``/imu/data`` ...); the ESP32's and the phone's stamps are moved onto the
 host's clock on the way (clock_sync.py).
 
-Commands smabo-web and smabo-app send (``/cmd_vel`` from a browser,
-``/speech/say`` ...) arrive as copies under ``/observed/web/...`` and
-``/observed/app/...`` and go into ROS under those names, only to be seen:
-never under the canonical names the robot obeys.
+The commands the robot and the phone were given (``/cmd_vel``,
+``/speech/say`` ..., whoever sent them; never the bridge's own, which the
+server does not send back) go into ROS under ``/observed/...``
+(``/observed/cmd_vel``), only to be seen: never under the canonical names the
+robot obeys, so a ROS node does not obey them a second time.
 
 Out of ROS, the canonical topics the robot obeys (``/cmd_vel`` from Nav2,
 ``/joint_trajectory`` from MoveIt, ``/webrtc/answer`` from webrtc_camera_node ...)
-go to the hub as ``/ext/<topic>``.
+go to the hub under the same names.
 """
 
 import json
 import math
 import time
+from urllib.parse import urlsplit, urlunsplit
 
 from .protocol_gen import (
-    EXTENSION_OBSERVE,
-    EXTENSION_PREFIX,
+    APP_TOPICS,
+    ENDPOINTS,
     EXTENSION_PUBLISH,
     EXTENSION_SUBSCRIBE,
-    OBSERVED_PREFIX,
     PROTOCOL_VERSION,
-    PUBLISH,
-    SOURCE_PREFIXES,
 )
 
 CLIENT = "smabo-ros-bridge"
@@ -44,6 +42,11 @@ HUB_ONLY = frozenset({"/server/info"})
 # odometry; odom_node re-stamps it in ROS time as /odom and publishes the
 # odom -> base_link tf (or, with odom_source:=ros, integrates /wheel_vels itself).
 SERVER_TOPICS = {"/odom": "/server/odom"}
+
+# Commands to the robot and the phone, read from the server: into ROS under
+# OBSERVED_PREFIX + the topic, to be seen only.
+READ_COMMANDS = frozenset({"/cmd_vel", "/joint_trajectory"}) | APP_TOPICS
+OBSERVED_PREFIX = "/observed"
 
 # Sent once and on change: kept in ROS for nodes that start later (latched).
 LATCHED = frozenset({"/joint_info", "/mobile_robot_info"})
@@ -58,44 +61,44 @@ def inbound_table() -> dict[str, tuple[str, str]]:
     for topic, msg_type in EXTENSION_SUBSCRIBE.items():
         if topic in HUB_ONLY:
             continue
-        out[topic] = (SERVER_TOPICS.get(topic, topic), msg_type)
-    out.update(observed_table())
-    return out
-
-
-def observed_table() -> dict[str, tuple[str, str]]:
-    """Copies of web's and app's commands: hub topic -> (ROS topic, type), the same name."""
-    out = {}
-    for topic, msg_type in EXTENSION_OBSERVE.items():
-        for client in ("web", "app"):
-            if topic in PUBLISH.get(client, {}):
-                name = f"{OBSERVED_PREFIX}{SOURCE_PREFIXES[client]}{topic}"
-                out[name] = (name, msg_type)
+        if topic in READ_COMMANDS:
+            out[topic] = (OBSERVED_PREFIX + topic, msg_type)
+        else:
+            out[topic] = (SERVER_TOPICS.get(topic, topic), msg_type)
     return out
 
 
 def outbound_table() -> dict[str, str]:
-    """canonical ROS topic -> message type, sent to the hub as /ext<topic>."""
+    """ROS topic -> message type, sent to the hub under the same name."""
     return {t: ty for t, ty in EXTENSION_PUBLISH.items() if t != "/hello"}
 
 
 def first_frames(program: str = "") -> list[dict]:
     """What the bridge sends right after connecting.
 
-    The /ext advertise tells the hub this is the extension, and /hello reports
-    the protocol number. ``program``: the same as in the device link's (device_link.py).
+    The subscribes ask for what the bridge reads (the server sends nothing
+    else), the advertises say what it sends, and /hello reports the protocol
+    number. ``program``: the same as in the device link's (device_link.py).
     """
-    frames = []
-    frames.append({"op": "advertise", "topic": f"{EXTENSION_PREFIX}/hello", "type": EXTENSION_PUBLISH["/hello"]})
+    frames = [{"op": "subscribe", "topic": t, "type": ty} for t, ty in EXTENSION_SUBSCRIBE.items()]
+    frames.append({"op": "advertise", "topic": "/hello", "type": EXTENSION_PUBLISH["/hello"]})
     for topic, msg_type in outbound_table().items():
-        frames.append({"op": "advertise", "topic": f"{EXTENSION_PREFIX}{topic}", "type": msg_type})
+        frames.append({"op": "advertise", "topic": topic, "type": msg_type})
     frames.append(publish_frame("/hello", {"protocol": PROTOCOL_VERSION, "client": CLIENT, "version": VERSION,
                                            "program": program}))
     return frames
 
 
 def publish_frame(topic: str, msg: dict) -> dict:
-    return {"op": "publish", "topic": f"{EXTENSION_PREFIX}{topic}", "msg": msg}
+    return {"op": "publish", "topic": topic, "msg": msg}
+
+
+def endpoint_url(hub_url: str, role: str) -> str:
+    """ws://<hub>:9090 (any path) -> ws://<hub>:9090/ext: the path is the role
+    the server gives the connection (``ext`` for the bridge, ``esp32`` for the
+    device link)."""
+    u = urlsplit(hub_url)
+    return urlunsplit((u.scheme or "ws", u.netloc, ENDPOINTS[role], "", ""))
 
 
 def parse(text: str) -> tuple[str, dict] | None:
@@ -159,5 +162,6 @@ class EchoGuard:
 
 
 def both_ways() -> set[str]:
-    """Topics the bridge both puts into ROS and sends back to the server."""
-    return set(inbound_table()) & set(outbound_table())
+    """Topics the bridge both puts into ROS and sends back to the server, under the same name."""
+    out = outbound_table()
+    return {t for t, (ros, _) in inbound_table().items() if ros == t and t in out}

@@ -7,7 +7,7 @@ robot into ROS 2 for Nav2 and MoveIt 2.
   hub  --(/scan, /wheel_vels, /joint_states, /imu/data, /speech/audio, /webrtc/offer ...)-->
        ROS under the same names (the devices' stamps moved onto ROS time, clock_sync.py)
   ROS  --(/cmd_vel, /joint_trajectory, /robot_face/look_at, /speech/say, /webrtc/answer ...)-->
-       hub as /ext/<topic>
+       hub under the same names
 
 routing.py says which topic goes where. Messages are converted with
 rosbridge_library, the same code rosbridge_server uses.
@@ -22,8 +22,8 @@ Also, so that ROS 2 reaches everything:
             /smabo/esp32/set_mode, /smabo/phone/get_config,
             /smabo/phone/set_config (GetConfig / SetConfig): through the hub's
             HTTP relay to the device's REST API, as smabo-web does.
-  topics    copies of smabo-web's and smabo-app's commands, as
-            /observed/web/cmd_vel … (see routing.py)
+  topics    the commands the robot and the phone were given (by smabo-web,
+            smabo-app …), as /observed/cmd_vel … (see routing.py)
             /smabo/hub_connected (std_msgs/Bool, latched): connected to the hub
   LLM tools /tools/list (any node's) and /smabo/tools/list (llm_tools') go to the hub as
             one list, again on every connection: the hub keeps one list per
@@ -38,7 +38,8 @@ Also, so that ROS 2 reaches everything:
             ESP32: to the hub, and back to the device that drives.
 
 Parameters:
-  hub_url   ws://<phone>:9090/  (smabo-app's Settings shows the address)
+  hub_url   ws://<phone>:9090  (smabo-app's Settings shows the address); the
+            bridge connects to its /ext path, and the device link to /esp32
   retry_s   seconds between connection attempts (default 2)
 """
 
@@ -135,7 +136,7 @@ class HubBridge(Node):
         self._program = uuid.uuid4().hex
         self._own = OwnDriver(self, group, latched)
         if not self._url:
-            self.get_logger().error("hub_url is not set (e.g. hub_url:=ws://192.168.1.20:9090/)")
+            self.get_logger().error("hub_url is not set (e.g. hub_url:=ws://192.168.1.20:9090)")
             return
         threading.Thread(target=self._run_loop, daemon=True).start()
 
@@ -148,7 +149,8 @@ class HubBridge(Node):
     async def _connect_forever(self) -> None:
         while rclpy.ok():
             try:
-                self._ws = await websocket_connect(self._url, ping_interval=5, max_message_size=10_000_000)
+                self._ws = await websocket_connect(routing.endpoint_url(self._url, "ext"), ping_interval=5,
+                                                  max_message_size=10_000_000)
             except Exception as e:  # unreachable phone, refused, DNS
                 self.get_logger().warning(f"hub {self._url}: {e}", throttle_duration_sec=30.0)
                 await asyncio.sleep(self._retry)
@@ -374,7 +376,7 @@ class OwnDriver:
                 await asyncio.sleep(0.2)
                 continue
             try:
-                ws = await websocket_connect(self._node._url, ping_interval=5)
+                ws = await websocket_connect(routing.endpoint_url(self._node._url, "esp32"), ping_interval=5)
             except Exception:  # the bridge's own connection reports it
                 await asyncio.sleep(self._node._retry)
                 continue

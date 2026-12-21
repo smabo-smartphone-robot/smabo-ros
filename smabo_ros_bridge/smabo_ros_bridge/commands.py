@@ -1,7 +1,7 @@
 """Commands with a result, and the devices' settings: pure logic, no ROS (tested without ROS).
 
-Commands (protocol.json ``commands``): the bridge sends a goal to the hub as
-``/ext/speech/say`` (SayCommand: an ``id`` and what to say), and the phone
+Commands (protocol.json ``commands``): the bridge sends a goal to the hub on
+``/speech/say`` (SayCommand: an ``id`` and what to say), and the phone
 answers on ``/speech/say/result`` (CommandResult) with the same id. The statuses follow ROS 2 actions
 (accepted, then succeeded / aborted / rejected). hub_bridge_node wraps each
 command as a ROS 2 action server; this module numbers the goals, matches the
@@ -18,7 +18,7 @@ import threading
 import time
 from urllib.parse import urlsplit, urlunsplit
 
-from .protocol_gen import COMMANDS, EXTENSION_PREFIX
+from .protocol_gen import COMMANDS
 
 ACCEPTED = "accepted"
 SUCCEEDED = "succeeded"
@@ -72,7 +72,7 @@ class Commands:
         gid = f"{self._prefix}-{next(self._ids)}"
         with self._lock:
             self._slots[gid] = _Slot()
-        frame = {"op": "publish", "topic": f"{EXTENSION_PREFIX}{cmd['goal']}",
+        frame = {"op": "publish", "topic": cmd["goal"],
                  "msg": {"id": gid, **{a: args.get(a, "") for a in cmd["args"]}}}
         return gid, frame
 
@@ -141,7 +141,7 @@ DEVICES = ("esp32", "app")
 
 
 def device_url(hub_url: str, device: str, path: str) -> str:
-    """ws://<hub>:9090/ -> http://<hub>:9090/devices/<device>/<path>."""
+    """ws://<hub>:9090 -> http://<hub>:9090/devices/<device>/<path>."""
     if device not in DEVICES:
         raise ValueError(f"unknown device {device!r}")
     u = urlsplit(hub_url)

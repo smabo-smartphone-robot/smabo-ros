@@ -13,10 +13,10 @@ def _result(gid, status, reason=""):
 def test_a_goal_goes_to_the_phone_with_an_id():
     c = commands.Commands()
     gid, frame = c.goal("say", {"text": "こんにちは", "extra": 1})
-    assert frame["op"] == "publish" and frame["topic"] == "/ext/speech/say"
+    assert frame["op"] == "publish" and frame["topic"] == "/speech/say"
     assert frame["msg"] == {"id": gid, "text": "こんにちは"}
     gid2, frame2 = c.goal("expression", {"name": "happy"})
-    assert gid2 != gid and frame2["topic"] == "/ext/robot_face/expression"
+    assert gid2 != gid and frame2["topic"] == "/robot_face/expression"
 
 
 def test_parse_result():
@@ -64,7 +64,7 @@ def test_results_for_other_goals_are_ignored():
 
 
 def test_device_url_goes_through_the_hubs_relay():
-    assert commands.device_url("ws://192.0.2.5:9090/", "esp32", "config") == "http://192.0.2.5:9090/devices/esp32/config"
+    assert commands.device_url("ws://192.0.2.5:9090", "esp32", "config") == "http://192.0.2.5:9090/devices/esp32/config"
     assert commands.device_url("wss://hub.local/", "app", "/config") == "https://hub.local/devices/app/config"
     with pytest.raises(ValueError):
         commands.device_url("ws://h:9090/", "web", "config")

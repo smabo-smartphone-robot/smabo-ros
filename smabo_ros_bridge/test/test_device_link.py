@@ -25,9 +25,12 @@ def test_only_the_part_whose_driver_is_there():
 
 def test_first_frames():
     f = dl.first_frames(dl.ready(DRIVER, True, False, set()), "c", "1", "p1")
-    assert f[0]["topic"] == "/esp32/hello"
+    subs = [x["topic"] for x in f if x["op"] == "subscribe"]
+    assert {"/cmd_vel", "/joint_trajectory"} <= set(subs)        # what a device reads
+    f = f[len(subs):]
+    assert f[0]["topic"] == "/hello"
     assert f[1]["msg"]["program"] == "p1"
-    assert [x["topic"] for x in f[2:]] == ["/esp32/mobile_robot_info"]   # no joints to speak of
+    assert [x["topic"] for x in f[2:]] == ["/mobile_robot_info"]   # no joints to speak of
 
 
 def test_what_is_added_needs_no_new_connection():

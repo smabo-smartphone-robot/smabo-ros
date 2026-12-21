@@ -1,6 +1,6 @@
 # smabo-ros: core, nav (Nav2, SLAM / AMCL) and plan (MoveIt2), one container each.
 #
-#   SMABO_HUB_URL=ws://smabo-app.local:9090/ docker compose up
+#   SMABO_HUB_URL=ws://smabo-app.local:9090 docker compose up
 #
 # nav and plan stay up; Nav2 / MoveIt2 in them are started and stopped on their own
 # from smabo-ros's control screen (Start Nav2 / Start MoveIt), so either or both run.
