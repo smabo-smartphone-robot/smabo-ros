@@ -4,4 +4,4 @@
 int32 protocol  # the protocol number it speaks
 string client   # its name
 string version
-string program  # the same in a program's two connections, ext and esp32
+string program  # the same in a program's two connections, its own and esp32

@@ -104,8 +104,8 @@ def test_nothing_in_reach_is_infinity_in_ros():
     assert routing.no_return_as_inf("/imu/data", {"range": None}) == {"range": None}
 
 
-def test_each_connection_uses_the_path_of_its_role():
-    """The server knows the role from the path: the bridge is ext, the device link esp32."""
-    assert routing.endpoint_url("ws://192.0.2.5:9090", "ext") == "ws://192.0.2.5:9090/ext"
+def test_each_connection_uses_its_own_path():
+    """The server knows who connects from the path: the bridge is ros, the device link esp32."""
+    assert routing.endpoint_url("ws://192.0.2.5:9090") == "ws://192.0.2.5:9090/ros"
     assert routing.endpoint_url("ws://192.0.2.5:9090/", "esp32") == "ws://192.0.2.5:9090/esp32"
-    assert routing.endpoint_url("wss://h:9090/anything", "ext") == "wss://h:9090/ext"
+    assert routing.endpoint_url("wss://h:9090/anything") == "wss://h:9090/ros"

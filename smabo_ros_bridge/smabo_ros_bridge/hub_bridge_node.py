@@ -39,7 +39,7 @@ Also, so that ROS 2 reaches everything:
 
 Parameters:
   hub_url   ws://<phone>:9090  (smabo-app's Settings shows the address); the
-            bridge connects to its /ext path, and the device link to /esp32
+            bridge connects to its /ros path, and the device link to /esp32
   retry_s   seconds between connection attempts (default 2)
 """
 
@@ -149,7 +149,7 @@ class HubBridge(Node):
     async def _connect_forever(self) -> None:
         while rclpy.ok():
             try:
-                self._ws = await websocket_connect(routing.endpoint_url(self._url, "ext"), ping_interval=5,
+                self._ws = await websocket_connect(routing.endpoint_url(self._url), ping_interval=5,
                                                   max_message_size=10_000_000)
             except Exception as e:  # unreachable phone, refused, DNS
                 self.get_logger().warning(f"hub {self._url}: {e}", throttle_duration_sec=30.0)

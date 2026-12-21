@@ -1,8 +1,7 @@
 """What the bridge sends where: pure logic, no ROS (tested without ROS).
 
 The server in the phone (smabo-app, packages/smabo_hub) speaks a rosbridge v2
-JSON subset. The bridge connects to its ``/ext`` path, as a program outside
-the phone (role ``ext``); topics have the same names both ways.
+JSON subset. The bridge connects to ``/ros``, as a program outside the phone; topics have the same names both ways.
 
 Into ROS, each topic goes out under its canonical name (``/scan``,
 ``/imu/data`` ...); the ESP32's and the phone's stamps are moved onto the
@@ -32,6 +31,8 @@ from .protocol_gen import (
     PROTOCOL_VERSION,
 )
 
+# Its path on the server; a program outside the phone may use any name.
+CONNECTION = "ros"
 CLIENT = "smabo-ros-bridge"
 VERSION = "0.3.0"  # keep in step with setup.py / package.xml
 
@@ -93,12 +94,12 @@ def publish_frame(topic: str, msg: dict) -> dict:
     return {"op": "publish", "topic": topic, "msg": msg}
 
 
-def endpoint_url(hub_url: str, role: str) -> str:
-    """ws://<hub>:9090 (any path) -> ws://<hub>:9090/ext: the path is the role
-    the server gives the connection (``ext`` for the bridge, ``esp32`` for the
-    device link)."""
+def endpoint_url(hub_url: str, role: str = "") -> str:
+    """ws://<hub>:9090 (any path) -> ws://<hub>:9090/ros: the path tells the
+    server who connects (the bridge's own connection, or a role: ``esp32`` for
+    the device link)."""
     u = urlsplit(hub_url)
-    return urlunsplit((u.scheme or "ws", u.netloc, ENDPOINTS[role], "", ""))
+    return urlunsplit((u.scheme or "ws", u.netloc, ENDPOINTS[role] if role else f"/{CONNECTION}", "", ""))
 
 
 def parse(text: str) -> tuple[str, dict] | None:
