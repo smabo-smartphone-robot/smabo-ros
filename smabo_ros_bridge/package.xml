@@ -2,7 +2,7 @@
 <?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
 <package format="3">
   <name>smabo_ros_bridge</name>
-  <version>0.3.0</version>
+  <version>0.4.0</version>
   <description>Connects smabo-app's hub (on the phone) to ROS 2: the robot's topics in, Nav2 / MoveIt 2 commands out.</description>
   <maintainer email="daigaku.robot@gmail.com">smabo</maintainer>
   <license>MIT</license>

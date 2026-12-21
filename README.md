@@ -45,7 +45,7 @@ smabo-ros は、smabo-app のサーバーにつなぐ機能拡張の実装例の
 | パッケージ | ビルドタイプ | 内容 |
 |-----------|------------|------|
 | `smabo_interfaces` | ament_cmake | カスタムメッセージ（smabo-app とやり取りする型は smabo-protocol の `gen.py` が生成。`/robot/state`・`/nav/state` などは smabo-ros のもの）、サービス（`GetFile.srv` = URDF / SRDF / メッシュの取得、`SaveMap.srv` など）、アクション（`Say`・`SetExpression`） |
-| `smabo_ros_bridge` | ament_python | `hub_bridge`（smabo-app のサーバー ⇄ ROS 2。下記「smabo-app とのつなぎ方」）。接続先のパスとトピックの表 `protocol_gen.py`（smabo-protocol の `gen.py` が生成） |
+| `smabo_ros_bridge` | ament_python | `hub_bridge`（smabo-app のサーバー ⇄ ROS 2。下記「smabo-app とのつなぎ方」）。トピックの表 `protocol_gen.py`（smabo-protocol の `gen.py` が生成） |
 | `smabo_ros`  | ament_python | `odom_node`（smabo-app の `/odom` を ROS の時刻に直して `/odom`+tf。`odom_source:=ros` では `/wheel_vels` から自分で計算）、`servo_trajectory_bridge`（MoveIt の FollowJointTrajectory→`/joint_trajectory`。`/joint_states` を見て、目標に着いたら成功、着かなければ失敗を返す）、`webrtc_camera_node`（smabo-app の WebRTC 映像を終端し `sensor_msgs/Image`＝`/camera/image_raw` を publish）、`robot_model_server`（URDF / SRDF / メッシュを `/smabo/get_file` で rosbridge クライアントへ提供）、`llm_tools`（Nav2 と MoveIt2 を smabo-app の LLM のツールにする） |
 | `smabo_description` | ament_cmake | URDF/xacro ロボットモデル。smabo-hardware の STEP から生成したメッシュ（`scripts/split_smabo_meshes.py`）。共通の `base_link` に arm / hand / breadboard / tt_motor / neck を xacro 引数で取り付け。ロボットの構成（`robots/*.yaml`） |
 | `smabo_moveit_config` | ament_cmake | MoveIt2 設定（SRDF は xacro。`arm` グループ＝`arm_joint_1..3`（位置のみの IK）、`gripper`＝`arm_joint_4`、`head`＝`head_pan`（`mount:=neck` 時）） |
@@ -80,7 +80,7 @@ flowchart TB
     end
     hb --> odom
   end
-  hub <-->|"WebSocket（/ros と /esp32 につなぐ）"| hb
+  hub <-->|"WebSocket"| hb
   hub -.->|"カメラ映像（WebRTC）"| cam
   classDef here fill:#fde7c8,stroke:#d9822b,stroke-width:3px,color:#222
   class ros here
@@ -92,7 +92,7 @@ flowchart TB
 - ナビゲーションと動作計画の操作は、smabo-ros が自分で配る画面（`http://<PC>:9091/`、`web/`）で行います。
   地図・コストマップ・TF・アクションなど ROS 2 のものを扱うので、画面は同じ PC の rosbridge に直接つなぎます。
   smabo-web は smabo 本体（smabo-app・smabo-esp32）の画面で、ROS のことは知りません。smabo-web の
-  接続確認にある外部端末の一覧では、`hub_bridge` がつながっているかを確かめられます。
+  接続確認にある、つながっているものの一覧では、`hub_bridge` がつながっているかを確かめられます。
 - 画像処理（顔・色・ArUco・QR と追従）と音声認識はスマホ（smabo-app）が行います。
   自分で ROS 2 のノードを書いて画像や音声を扱うための経路として、次の 2 つを残しています。
   - カメラ: `webrtc_camera_node` が `/camera/image_raw`（`sensor_msgs/Image`）と `/camera/camera_info`（`sensor_msgs/CameraInfo`）を出します。
@@ -440,8 +440,8 @@ zip の中のファイルは、置き場所によらず、名前と中身で探�
   - 速さの指令を `/robot/cmd_vel` で受ける（`/cmd_vel` ではありません。例: `ros2 run <パッケージ> <ノード> --ros-args -r cmd_vel:=robot/cmd_vel`）
   - `/odom` と、その TF（`odom → base_link`）を出す。`/scan` とその frame も、自分で出します
 - 専用のドライバーの台車・アームは、smabo-web・LLM のツール（`move`・`turn`・`move_servo`・`move_arm`・`set_gripper`）からも、ESP32 のロボットと同じように動かせます（モデルをその機能で使うように選び、ドライバーが動いていれば、Nav2・MoveIt は止まっていてもかまいません）。
-  `hub_bridge` が、ドライバーを smabo-app に「機器」としてつなぎます（smabo-protocol の README「外部のプログラムが機器にもなる方法」）。ESP32 の台車と、専用のドライバーのアームを一緒に使うこともできます。
-  - Nav2 の `/cmd_vel` は、ESP32 のときと同じく smabo-app を通ってから `/robot/cmd_vel` に出ます。手動の操作とは優先順位がないので、ナビゲーション中は手動で動かさないでください
+  `hub_bridge` が、ドライバーを smabo-app に「機器」としてつなぎます（smabo-protocol の README「ロボットの機器になる方法」）。ESP32 の台車と、専用のドライバーのアームを一緒に使うこともできます。
+  - Nav2 の `/cmd_vel` は、`hub_bridge` がそのまま `/robot/cmd_vel` に出します（smabo-app にも送ります）。手動の操作とは優先順位がないので、ナビゲーション中は手動で動かさないでください
   - 台車: 速さは `nav2_params.yaml` の上限に収めます。指令が 0.5 秒とぎれるか、smabo-app との通信が切れたら止めます
   - `move_arm`・`set_gripper` に使うアームの形は、URDF と SRDF（`end_effector` と、グリッパーの `open`・`close` の `group_state`）から作って smabo-app に知らせます
   - アーム: 範囲は URDF に収め、速さは URDF の上限と 60°/s（直動は 0.05 m/s）の遅いほうにします。通信が切れたら、動きを取り消します。MoveIt の計画は、smabo-app を通らず、ドライバーに直接届きます
@@ -556,5 +556,5 @@ open http://localhost:9091/                     # smabo-ros の操作画面（Na
 
 ## バージョンと互換性
 
-ほかの smabo リポジトリとは、同じ minor 番号（`0.2.x` など）どうしで組み合わせます。プロトコル番号の決まりは
+ほかの smabo リポジトリとは、プロトコル番号が同じものどうしで組み合わせます。版の番号がそろっている必要はありません。決まりは
 [smabo-protocol の README](https://github.com/smabo-smartphone-robot/smabo-protocol#バージョンと互換性) にあります。

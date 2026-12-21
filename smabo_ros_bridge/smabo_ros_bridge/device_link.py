@@ -1,10 +1,9 @@
 """A mobile robot or an arm with its own ROS 2 driver, as a device of smabo-app's server:
 pure logic, no ROS (tested without ROS).
 
-The server takes any program as the device that moves the robot (smabo-protocol's
+Any program that says what it is of the robot is a device to the server (smabo-protocol's
 README: it tells /mobile_robot_info, /odom, /joint_info and /joint_states, and takes /cmd_vel and
-/joint_trajectory). hub_bridge does that for a ROS 2 driver, in a second connection
-beside its own, so smabo-web, the LLM's tools and the phone's tracking move the robot
+/joint_trajectory). hub_bridge does that for a ROS 2 driver, so smabo-web, the LLM's tools and the phone's tracking move the robot
 as they move an ESP32's, under the same rules (who drives, stops, limits).
 
   /cmd_vel        -> a Twist on /robot/cmd_vel, within the robot's limits; zero when the
@@ -14,16 +13,11 @@ as they move an ESP32's, under the same rules (who drives, stops, limits).
 
 from __future__ import annotations
 
-from .protocol_gen import PROTOCOL_VERSION, PUBLISH, SUBSCRIBE
-
 CMD_TIMEOUT_S = 0.5                 # as the ESP32's dc.cmd_timeout
 GOAL_EVERY_S = 0.1                  # a slider sends faster than a controller needs goals
 MAX_RAD_S = 1.0472                  # 60 deg/s, what the LLM's tool steps at
 MAX_M_S = 0.05
 MIN_GOAL_S = 0.15
-
-# nothing to move (what ready() gives, empty)
-NOTHING = {"mobile_robot": None, "joints": [], "controllers": [], "arms": []}
 
 
 def clamp(v: float, limit: float) -> float:
@@ -33,17 +27,6 @@ def clamp(v: float, limit: float) -> float:
 
 def frame(topic: str, msg: dict) -> dict:
     return {"op": "publish", "topic": topic, "msg": msg}
-
-
-def first_frames(driver: dict, client: str, version: str, program: str) -> list[dict]:
-    """What the link says right after connecting: it asks for what a device
-    reads (/cmd_vel, /joint_trajectory ...). ``program`` is the one in the
-    bridge's own /hello: the server then does not send it its own data back."""
-    return [*({"op": "subscribe", "topic": t, "type": ty} for t, ty in SUBSCRIBE["esp32"].items()),
-            {"op": "advertise", "topic": "/hello", "type": PUBLISH["esp32"]["/hello"]},
-            frame("/hello", {"protocol": PROTOCOL_VERSION, "client": client, "version": version,
-                             "program": program}),
-            *robot_frames(driver)]
 
 
 def robot_frames(driver: dict) -> list[dict]:
@@ -57,10 +40,10 @@ def robot_frames(driver: dict) -> list[dict]:
 
 
 def only_adds(old: dict | None, new: dict | None) -> bool:
-    """``new`` has all ``old`` has: it can be told without joining again (which would end
-    what moves now). To take a part back, the link leaves and joins again."""
+    """``new`` has all ``old`` has: it can just be told. A part is taken back by
+    leaving: the bridge connects again."""
     if old is None or new is None:
-        return False
+        return old is None
     had, has = ({j["name"] for j in d["joints"]} for d in (old, new))
     return (old["mobile_robot"] is None or new["mobile_robot"] is not None) and had <= has
 

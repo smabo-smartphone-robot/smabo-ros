@@ -7,8 +7,8 @@ answers on ``/speech/say/result`` (CommandResult) with the same id. The statuses
 command as a ROS 2 action server; this module numbers the goals, matches the
 results and waits for them.
 
-Settings: the hub relays ``/devices/{esp32|app}/<path>`` to that device's REST
-API (smabo-app's gateway.dart; smabo-web uses the same route). hub_bridge_node
+Settings: the hub relays ``/devices/<name>/<path>`` to the REST API of the device that
+gave that name (smabo-app's gateway.dart; smabo-web uses the same route). hub_bridge_node
 wraps them as ROS 2 services; :func:`device_url` builds the address.
 """
 
@@ -16,7 +16,7 @@ import itertools
 import json
 import threading
 import time
-from urllib.parse import urlsplit, urlunsplit
+from urllib.parse import quote, urlsplit, urlunsplit
 
 from .protocol_gen import COMMANDS
 
@@ -137,16 +137,11 @@ def timeout_for(name: str) -> float:
 
 
 # ── settings (REST through the hub) ────────────────────────────────────────
-DEVICES = ("esp32", "app")
-
-
 def device_url(hub_url: str, device: str, path: str) -> str:
-    """ws://<hub>:9090 -> http://<hub>:9090/devices/<device>/<path>."""
-    if device not in DEVICES:
-        raise ValueError(f"unknown device {device!r}")
+    """ws://<hub>:9090 -> http://<hub>:9090/devices/<device>/<path>; ``device``: its name."""
     u = urlsplit(hub_url)
     scheme = {"ws": "http", "wss": "https"}.get(u.scheme, u.scheme or "http")
-    return urlunsplit((scheme, u.netloc, f"/devices/{device}/{path.lstrip('/')}", "", ""))
+    return urlunsplit((scheme, u.netloc, f"/devices/{quote(device, safe='')}/{path.lstrip('/')}", "", ""))
 
 
 def check_json_object(text: str) -> dict:

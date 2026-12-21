@@ -9,17 +9,6 @@ import { ROS_PUBLISH } from './topics';
 
 type StatusHandler = (s: ConnStatus) => void;
 
-// Once a Start button has connected (open), the page connects again after a reload
-// (a connection the server dropped stays remembered too) until disconnect().
-const KEEP_KEY = 'smabo-ros-connected';
-
-function keep(on: boolean): void {
-  try {
-    if (on) localStorage.setItem(KEEP_KEY, '1');
-    else localStorage.removeItem(KEEP_KEY);
-  } catch { /* no storage: nothing to remember */ }
-}
-
 // The topics are advertised as soon as a connection is up. rosbridge makes a ROS
 // publisher on advertise, and a message sent before the subscribers (AMCL,
 // servo_trajectory_bridge) have discovered it is lost. Advertised at connect, the
@@ -29,19 +18,14 @@ function wsUrl(host: string): string {
   return /^wss?:\/\//.test(host) ? host : `ws://${host}`;
 }
 
-function kept(): boolean {
-  try { return localStorage.getItem(KEEP_KEY) === '1'; } catch { return false; }
-}
-
 class RosClient {
   private _ros: ROSLIB.Ros | null = null;
   private _status: ConnStatus = 'disconnected';
   private statusHandlers = new Set<StatusHandler>();
-  private _topics = new Map<string, ROSLIB.Topic>();   // '/web…' topics of this connection
+  private _topics = new Map<string, ROSLIB.Topic>();   // what this connection publishes
   private _url = '';                                    // the current connection's ws:// URL
 
   get ros(): ROSLIB.Ros | null { return this._ros; }
-  get isConnected(): boolean { return this._status === 'connected'; }
   get status(): ConnStatus { return this._status; }
 
   /** Connect to ws://<host> (host already includes :9090 by default) unless
@@ -49,13 +33,7 @@ class RosClient {
   open(host: string): void {
     // the same host already connected or connecting: nothing to do (another host: switch over)
     if (this._ros && this._url === wsUrl(host) && (this._status === 'connected' || this._status === 'connecting')) return;
-    keep(true);
     this._open(host);
-  }
-
-  /** On page load: connect again when ROS was connected before the reload. */
-  restore(host: string): void {
-    if (kept() && !this._ros) this._open(host);
   }
 
   private _open(host: string): void {
@@ -94,7 +72,6 @@ class RosClient {
   }
 
   disconnect(): void {
-    keep(false);
     try { this._ros?.close(); } catch { /* ignore */ }
     this._ros = null;
     this._setStatus('disconnected');

@@ -30,16 +30,15 @@ Also, so that ROS 2 reaches everything:
             connection, and this node is one for all of ROS
 
   own driver  a mobile robot or an arm with its own ROS 2 driver (/robot/driver, from
-            robot_manager) joins the hub as one more device, in a second
-            connection (device_link.py): /cmd_vel from the hub goes to the wheels'
+            robot_manager) makes this node a device of the robot too
+            (device_link.py): /cmd_vel from the hub goes to the wheels'
             driver on /robot/cmd_vel, /joint_trajectory to the arm's actions; its
             /odom and /joint_states go to the hub. While the driver is not there,
-            neither is the device. Nav2's /cmd_vel takes the same way as for an
-            ESP32: to the hub, and back to the device that drives.
+            neither is the device. Nav2's /cmd_vel goes to the driver straight
+            away, and to the hub as for an ESP32.
 
 Parameters:
-  hub_url   ws://<phone>:9090  (smabo-app's Settings shows the address); the
-            bridge connects to its /ros path, and the device link to /esp32
+  hub_url   ws://<phone>:9090  (smabo-app's Settings shows the address)
   retry_s   seconds between connection attempts (default 2)
 """
 
@@ -49,7 +48,6 @@ import threading
 import time
 import urllib.error
 import urllib.request
-import uuid
 
 import rclpy
 from control_msgs.action import FollowJointTrajectory, GripperCommand
@@ -78,11 +76,11 @@ ACTIONS = {
 }
 # service name -> (type, device, method, REST path)
 SERVICES = {
-    "smabo/esp32/get_config": (GetConfig, "esp32", "GET", "config"),
-    "smabo/esp32/set_config": (SetConfig, "esp32", "POST", "config"),
-    "smabo/esp32/set_mode": (SetConfig, "esp32", "POST", "mode"),
-    "smabo/phone/get_config": (GetConfig, "app", "GET", "config"),
-    "smabo/phone/set_config": (SetConfig, "app", "POST", "config"),
+    "smabo/esp32/get_config": (GetConfig, "smabo-esp32", "GET", "config"),
+    "smabo/esp32/set_config": (SetConfig, "smabo-esp32", "POST", "config"),
+    "smabo/esp32/set_mode": (SetConfig, "smabo-esp32", "POST", "mode"),
+    "smabo/phone/get_config": (GetConfig, "smabo-app", "GET", "config"),
+    "smabo/phone/set_config": (SetConfig, "smabo-app", "POST", "config"),
 }
 HTTP_TIMEOUT_S = 8.0   # the hub gives the device 5 s
 DRIVER_CMD = "/robot/cmd_vel"   # the wheels' own driver listens here
@@ -133,7 +131,6 @@ class HubBridge(Node):
         self._loop = asyncio.new_event_loop()
         self._ws = None
         self._connected = False
-        self._program = uuid.uuid4().hex
         self._own = OwnDriver(self, group, latched)
         if not self._url:
             self.get_logger().error("hub_url is not set (e.g. hub_url:=ws://192.168.1.20:9090)")
@@ -143,20 +140,19 @@ class HubBridge(Node):
     # ── WebSocket side (its own asyncio thread) ──────────────────────────────
     def _run_loop(self) -> None:
         asyncio.set_event_loop(self._loop)
-        self._loop.create_task(self._own.connect_forever())
         self._loop.run_until_complete(self._connect_forever())
 
     async def _connect_forever(self) -> None:
         while rclpy.ok():
             try:
-                self._ws = await websocket_connect(routing.endpoint_url(self._url), ping_interval=5,
+                self._ws = await websocket_connect(routing.server_url(self._url), ping_interval=5,
                                                   max_message_size=10_000_000)
             except Exception as e:  # unreachable phone, refused, DNS
                 self.get_logger().warning(f"hub {self._url}: {e}", throttle_duration_sec=30.0)
                 await asyncio.sleep(self._retry)
                 continue
             self.get_logger().info(f"connected to the hub at {self._url}")
-            for frame in routing.first_frames(self._program):
+            for frame in routing.first_frames():
                 await self._ws.write_message(json.dumps(frame))
             self._connected = True
             self._connected_pub.publish(Bool(data=True))
@@ -169,7 +165,7 @@ class HubBridge(Node):
                 if isinstance(text, str):
                     self._from_hub(text)
             self._connected = False
-            self._own.allowed = False
+            self._own.left()
             self._connected_pub.publish(Bool(data=False))
             code = self._ws.close_code
             self._ws = None
@@ -185,11 +181,13 @@ class HubBridge(Node):
             self._commands.on_result(msg)   # an action waiting for it ends; it still goes into ROS
         if topic == "/server/info":
             theirs = msg.get("protocol")
-            self._own.allowed = theirs == routing.PROTOCOL_VERSION
-            if not self._own.allowed:
+            if theirs == routing.PROTOCOL_VERSION:
+                self._own.joined()
+            else:
                 self.get_logger().warning(f"the server speaks protocol {theirs}, "
                                           f"this bridge {routing.PROTOCOL_VERSION}")
             return
+        self._own.command(topic, msg)
         entry = self._pubs.get(topic)
         if entry is None:
             return
@@ -228,6 +226,7 @@ class HubBridge(Node):
         if self._echo.is_echo(topic, values):
             return  # the server's own message, just put into ROS by us
         self._send(routing.publish_frame(topic, values))
+        self._own.command(topic, values)   # the hub does not send us our own back
 
     def _send(self, frame: dict) -> bool:
         ws = self._ws
@@ -236,6 +235,12 @@ class HubBridge(Node):
         text = json.dumps(frame, ensure_ascii=False)
         self._loop.call_soon_threadsafe(lambda: ws.write_message(text))
         return True
+
+    def rejoin(self) -> None:
+        """Leave the hub; _connect_forever joins again."""
+        ws = self._ws
+        if ws is not None:
+            self._loop.call_soon_threadsafe(ws.close)
 
     # ── actions: commands with a result ──────────────────────────────────────
     def _execute(self, goal_handle, name: str, field: str):
@@ -294,11 +299,9 @@ class OwnDriver:
     def __init__(self, node: HubBridge, group, latched) -> None:
         self._node = node
         self._lock = threading.Lock()
-        self.allowed = False          # the hub speaks our protocol
+        self._joined = False          # on a hub that speaks our protocol
         self._driver: dict | None = None  # /robot/driver
         self._now: dict | None = None  # the part whose driver is there
-        self._joins = 0               # goes up when the link has to join again
-        self._ws = None
         self._drive: device_link.DriveLink | None = None
         self._arm: device_link.ArmLink | None = None
         self._clients: dict[str, ActionClient] = {}
@@ -322,7 +325,7 @@ class OwnDriver:
         self._look()
 
     def _look(self) -> None:
-        """What can be moved now; when it changed, join again and say so."""
+        """What can be moved now; when it changed, say so."""
         now = None
         if self._driver:
             actions = {c["action"] for c in self._driver["controllers"]}
@@ -339,22 +342,20 @@ class OwnDriver:
             self._now = now
             if not adds or self._drive is None:
                 self._drive = device_link.DriveLink(now["mobile_robot"]) if now and now["mobile_robot"] else None
-            if not adds or before["joints"] != now["joints"]:
+            if not adds or before is None or before["joints"] != now["joints"]:
                 self._arm = device_link.ArmLink(now) if now and now["joints"] else None
-            if not adds:
-                self._joins += 1
         self._node.get_logger().info("own driver: " + ("not there" if now is None else ", ".join(
             (["the wheels"] if now["mobile_robot"] else []) + [j["name"] for j in now["joints"]])))
         if adds:
-            for f in device_link.robot_frames(now):
-                self._write(f)
-        else:
-            self._close()
+            self._tell()
+        elif self._joined:
+            self._node.rejoin()    # leaving takes back what was told
 
-    def _close(self) -> None:
-        ws = self._ws
-        if ws is not None:
-            self._node._loop.call_soon_threadsafe(ws.close)
+    def _tell(self) -> None:
+        now = self._now
+        if self._joined and now is not None:
+            for f in device_link.robot_frames(now):
+                self._node._send(f)
 
     def _release(self) -> None:
         """Nobody commands any more: stop what this link started."""
@@ -368,38 +369,19 @@ class OwnDriver:
         for g in goals.values():
             g.cancel_goal_async()
 
-    # ── the hub's side (the asyncio thread) ──────────────────────────────────
-    async def connect_forever(self) -> None:
-        while rclpy.ok():
-            joins = self._joins
-            if self._now is None or not self.allowed:
-                await asyncio.sleep(0.2)
-                continue
-            try:
-                ws = await websocket_connect(routing.endpoint_url(self._node._url, "esp32"), ping_interval=5)
-            except Exception:  # the bridge's own connection reports it
-                await asyncio.sleep(self._node._retry)
-                continue
-            try:
-                self._ws = ws   # first: what changes from here on is written by _look
-                for f in device_link.first_frames(self._now or device_link.NOTHING, routing.CLIENT, routing.VERSION,
-                                                  self._node._program):
-                    await ws.write_message(json.dumps(f))
-                while self._joins == joins and self.allowed:
-                    text = await ws.read_message()
-                    if text is None:
-                        break
-                    parsed = routing.parse(text) if isinstance(text, str) else None
-                    if parsed:
-                        self._from_hub(*parsed)
-            except Exception as e:
-                self._node.get_logger().warning(f"own driver's connection: {e}")
-            self._ws = None
-            ws.close()
-            self._release()
-            await asyncio.sleep(0.1)
+    # ── the hub's side ───────────────────────────────────────────────────────
+    def joined(self) -> None:
+        self._joined = True
+        self._tell()
 
-    def _from_hub(self, topic: str, msg: dict) -> None:
+    def left(self) -> None:
+        self._joined = False
+        self._release()
+
+    def command(self, topic: str, msg: dict) -> None:
+        """/cmd_vel or /joint_trajectory, from the hub or from ROS (Nav2, MoveIt 2 ...)."""
+        if topic not in ("/cmd_vel", "/joint_trajectory") or not self._joined:
+            return
         with self._lock:
             if topic == "/cmd_vel" and self._drive is not None:
                 v, w = self._drive.command(msg, time.monotonic())
@@ -410,13 +392,8 @@ class OwnDriver:
                 self._arm.command(msg)
 
     def _send(self, topic: str, msg: dict) -> None:
-        self._write(device_link.frame(topic, msg))
-
-    def _write(self, frame: dict) -> None:
-        ws = self._ws
-        if ws is not None:
-            text = json.dumps(frame)
-            self._node._loop.call_soon_threadsafe(lambda: ws.write_message(text))
+        if self._joined:
+            self._node._send(device_link.frame(topic, msg))
 
     # ── the driver's side ────────────────────────────────────────────────────
     def _tick(self) -> None:
@@ -447,7 +424,7 @@ class OwnDriver:
                                                 throttle_duration_sec=5.0)
                 return
             with self._lock:
-                here = self._arm is arm and self._ws is not None
+                here = self._arm is arm and self._joined
                 if here:
                     self._goals[g["action"]] = handle
             if not here:   # the hub went away while it was being asked
