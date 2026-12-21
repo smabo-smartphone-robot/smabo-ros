@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
 import { TfTree, type TransformStamped } from './tfTree';
-import { mapPixels, scanPoints, costColor, yawOf } from './navScene';
+import { mapPixels, scanPoints, costColor } from './navScene';
 import { fromMsg, type RobotState } from './useRosState';
 import { stackSummary } from '../components/StackBar';
 
@@ -76,10 +76,6 @@ describe('costmap colours and helpers', () => {
     const low = costColor(10), high = costColor(90);
     expect(low[2]).toBeGreaterThan(low[0]);          // blue for low cost
     expect(high[0]).toBeGreaterThan(high[2]);        // red for high cost
-  });
-  it('reads yaw from a quaternion', () => {
-    const h = 0.7 / 2;
-    expect(yawOf({ x: 0, y: 0, z: Math.sin(h), w: Math.cos(h) })).toBeCloseTo(0.7);
   });
 });
 

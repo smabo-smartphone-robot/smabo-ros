@@ -64,10 +64,11 @@ def test_results_for_other_goals_are_ignored():
 
 
 def test_device_url_goes_through_the_hubs_relay():
-    assert commands.device_url("ws://192.0.2.5:9090", "esp32", "config") == "http://192.0.2.5:9090/devices/esp32/config"
-    assert commands.device_url("wss://hub.local/", "app", "/config") == "https://hub.local/devices/app/config"
-    with pytest.raises(ValueError):
-        commands.device_url("ws://h:9090/", "web", "config")
+    assert commands.device_url("ws://192.0.2.5:9090", "smabo-esp32", "config") == \
+        "http://192.0.2.5:9090/devices/smabo-esp32/config"
+    assert commands.device_url("wss://hub.local/", "smabo-app", "/config") == \
+        "https://hub.local/devices/smabo-app/config"
+    assert commands.device_url("ws://h:9090/", "a/b", "config") == "http://h:9090/devices/a%2Fb/config"
 
 
 def test_settings_patch_must_be_a_json_object():

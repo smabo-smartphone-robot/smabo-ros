@@ -98,11 +98,6 @@ export function scanPoints(s: LaserScan): Float32Array {
   return new Float32Array(out);
 }
 
-/** Yaw (rad) of a quaternion about z. */
-export function yawOf(q: { x: number; y: number; z: number; w: number }): number {
-  return Math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z));
-}
-
 const poseMatrix = (p: Pose, dz = 0) => new THREE.Matrix4().compose(
   new THREE.Vector3(p.position.x, p.position.y, p.position.z + dz),
   new THREE.Quaternion(p.orientation.x, p.orientation.y, p.orientation.z, p.orientation.w).normalize(),

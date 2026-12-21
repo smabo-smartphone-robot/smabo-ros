@@ -47,7 +47,6 @@ PACKAGE_FILE_HEADER = ("# made by smabo-ros's control screen (an uploaded robot 
                        " upload it again to change it\n")
 KEEP_EXT = (".urdf", ".xacro", ".srdf", ".yaml", ".yml", ".lua", ".xml",
             ".stl", ".dae", ".obj", ".mtl", ".png", ".jpg", ".jpeg")
-MESH_EXT = (".stl", ".dae", ".obj")
 MAX_BYTES = 64 * 1024 * 1024
 MAX_FILES = 2000
 

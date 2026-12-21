@@ -49,9 +49,6 @@ export function usePersistentState<T>(
 export const isStrings = (v: unknown): v is string[] =>
   Array.isArray(v) && v.every(x => typeof x === 'string');
 
-export const isNumberOrNull = (v: unknown): v is number | null =>
-  v === null || (typeof v === 'number' && Number.isFinite(v));
-
 export const isNumberRecord = (v: unknown): v is Record<string, number> =>
   !!v && typeof v === 'object' && !Array.isArray(v)
   && Object.values(v).every(x => typeof x === 'number' && Number.isFinite(x));

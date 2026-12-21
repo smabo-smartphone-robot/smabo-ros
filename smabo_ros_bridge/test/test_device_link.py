@@ -23,22 +23,19 @@ def test_only_the_part_whose_driver_is_there():
     assert base["mobile_robot"]["measured"] is True and base["joints"] == []
 
 
-def test_first_frames():
-    f = dl.first_frames(dl.ready(DRIVER, True, False, set()), "c", "1", "p1")
-    subs = [x["topic"] for x in f if x["op"] == "subscribe"]
-    assert {"/cmd_vel", "/joint_trajectory"} <= set(subs)        # what a device reads
-    f = f[len(subs):]
-    assert f[0]["topic"] == "/hello"
-    assert f[1]["msg"]["program"] == "p1"
-    assert [x["topic"] for x in f[2:]] == ["/mobile_robot_info"]   # no joints to speak of
+def test_what_can_be_moved_is_told():
+    f = dl.robot_frames(dl.ready(DRIVER, True, False, set()))
+    assert [x["topic"] for x in f] == ["/mobile_robot_info"]   # no joints to speak of
+    f = dl.robot_frames(dl.ready(DRIVER, True, False, {"arm/follow"}))
+    assert [j["name"] for j in f[1]["msg"]["joints"]] == ["a", "b"]
 
 
-def test_what_is_added_needs_no_new_connection():
+def test_what_is_added_is_just_told():
     base, arm = dl.ready(DRIVER, True, False, set()), dl.ready(DRIVER, False, False, {"arm/follow"})
     both = dl.ready(DRIVER, True, True, {"arm/follow"})
     assert dl.only_adds(base, both) and dl.only_adds(arm, both)
     assert not dl.only_adds(both, base) and not dl.only_adds(both, arm)
-    assert not dl.only_adds(None, base) and not dl.only_adds(base, None)
+    assert dl.only_adds(None, base) and not dl.only_adds(base, None)
 
 
 def test_the_mobile_robot_stays_within_its_limits_and_stops_when_commands_end():

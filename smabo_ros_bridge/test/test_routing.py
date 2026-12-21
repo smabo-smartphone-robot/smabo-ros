@@ -6,7 +6,7 @@ def test_device_topics_go_into_ros_under_their_canonical_names():
     assert t["/scan"] == ("/scan", "sensor_msgs/msg/LaserScan")
     assert t["/wheel_vels"] == ("/wheel_vels", "smabo_interfaces/msg/WheelVels")
     assert t["/imu/data"] == ("/imu/data", "sensor_msgs/msg/Imu")
-    # raw camera signalling and audio stay available to extensions
+    # raw camera signalling and audio come in too
     assert t["/webrtc/offer"][0] == "/webrtc/offer"
     assert t["/speech/audio"] == ("/speech/audio", "smabo_interfaces/msg/SpeechAudio")
     # made by the hub: /server/info stays out; /odom comes in under another
@@ -42,7 +42,7 @@ def test_only_the_guarded_topics_go_both_ways():
 def test_first_frames_say_who_we_are():
     frames = routing.first_frames()
     subs = [f["topic"] for f in frames if f["op"] == "subscribe"]
-    assert set(subs) == set(routing.EXTENSION_SUBSCRIBE)            # the server sends only what is asked for
+    assert set(subs) == set(routing.SUBSCRIBE)            # the server sends only what is asked for
     assert frames[len(subs)] == {"op": "advertise", "topic": "/hello", "type": "smabo_interfaces/msg/Hello"}
     hello = frames[-1]["msg"]
     assert frames[-1]["topic"] == "/hello"
@@ -104,8 +104,7 @@ def test_nothing_in_reach_is_infinity_in_ros():
     assert routing.no_return_as_inf("/imu/data", {"range": None}) == {"range": None}
 
 
-def test_each_connection_uses_its_own_path():
-    """The server knows who connects from the path: the bridge is ros, the device link esp32."""
-    assert routing.endpoint_url("ws://192.0.2.5:9090") == "ws://192.0.2.5:9090/ros"
-    assert routing.endpoint_url("ws://192.0.2.5:9090/", "esp32") == "ws://192.0.2.5:9090/esp32"
-    assert routing.endpoint_url("wss://h:9090/anything") == "wss://h:9090/ros"
+def test_the_servers_address():
+    assert routing.server_url("ws://192.0.2.5:9090/") == "ws://192.0.2.5:9090"
+    assert routing.server_url("192.0.2.5:9090") == "ws://192.0.2.5:9090"
+    assert routing.server_url("wss://h:9090/anything") == "wss://h:9090"
