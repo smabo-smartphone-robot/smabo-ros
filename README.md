@@ -21,6 +21,9 @@ ESP32 とブラウザ（smabo-web）はスマホにつなぎます。
 このリポジトリの `smabo_ros_bridge` は、カチャカの PC 側 ROS 2 ブリッジと同じ考え方で、
 **smabo-app のサーバーにクライアントとしてつなぎ**、smabo の通信を ROS 2 のトピックに変換します。
 
+smabo-ros は、smabo-app のサーバーにつなぐ機能拡張の実装例の 1 つでもあります。
+自分の機能拡張を作るときは、テンプレートの [smabo-extension-template](https://github.com/smabo-smartphone-robot/smabo-extension-template) から始められます（Python。ROS 2 は要りません）。
+
 ## 動いている様子
 
 **地図作成（SLAM）** — 走らせると地図が広がる（8 倍速）
