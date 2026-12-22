@@ -8,7 +8,7 @@
     chassis_link     : tt_motor_bottom, tt_motor_stopper1, tt_motor_stopper2_LR, dc_motor_caster
                        + both TT motors (simplified, SunFounder drawing)
                        + ball caster (simplified, height set so the base stands level)
-    left/right_wheel_link : wheel (simplified, radius from smabo-esp32 config)
+    left/right_wheel_link : wheel (simplified, radius from smabo-mcu config)
   The motors, wheels and caster are not in the STEP: the motor shaft position
   comes from the motor brackets (shaft 11.0 mm from the gearbox end), the wheel
   sits just outside the bracket. Wheel separation 0.130 m (measured, centre to

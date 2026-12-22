@@ -38,9 +38,10 @@ def limits(robot: dict | None, joints: list | None) -> dict:
     b = robot or {}
     found = {"linear": _positive(b.get("max_linear")), "angular": _positive(b.get("max_angular"))}
     sides = [_positive(b.get(k)) for k in ("front", "back", "left", "right")]
-    if all(sides):
+    front, back, left, right = sides
+    if front and back and left and right:
         # base_link to the farthest corner: it must be clear when the robot turns
-        found["radius"] = round(math.hypot(max(sides[:2]), max(sides[2:])), 3)
+        found["radius"] = round(math.hypot(max(front, back), max(left, right)), 3)
     found = {k: v for k, v in found.items() if v is not None}
     if found:
         out["mobile_robot"] = found
@@ -49,7 +50,8 @@ def limits(robot: dict | None, joints: list | None) -> dict:
         if not isinstance(j, dict) or not isinstance(j.get("name"), str):
             continue
         lo, hi = j.get("min"), j.get("max")
-        if not all(isinstance(v, (int, float)) and math.isfinite(v) for v in (lo, hi)) or lo >= hi:
+        if not (isinstance(lo, (int, float)) and isinstance(hi, (int, float))
+                and math.isfinite(lo) and math.isfinite(hi)) or lo >= hi:
             continue
         js[j["name"]] = [round(float(lo), 6), round(float(hi), 6), _positive(j.get("max_speed"))]
     if js:

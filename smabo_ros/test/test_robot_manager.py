@@ -24,13 +24,13 @@ def test_state_per_stack():
     cfg = {"name": "mobile + arm", "mount": "dg01d_e", "breadboard": True, "hand": False,
            "arm": {"model": "smabo_arm"}}
     s = robot_state(cfg, [], ASSIGN, {"nav": True, "plan": False}, {"bt_navigator", "nav_runner"},
-                    warnings={"plan": ["not ESP32 servos (servos.joints): arm_joint_4"]})
+                    warnings={"plan": ["not smabo-mcu servos (servos.joints): arm_joint_4"]})
     assert s["robot"] == "mobile + arm" and (s["package"], s["mount"]) == ("", "dg01d_e")
     assert {k: s[k] for k in ("nav", "plan")} == {
         "nav": {"robot": "mobile", "enabled": True, "available": True, "running": True, "warnings": [],
                 "rev": 0},
         "plan": {"robot": "arm", "enabled": False, "available": False, "running": False,
-                 "warnings": ["not ESP32 servos (servos.joints): arm_joint_4"], "rev": 0}}
+                 "warnings": ["not smabo-mcu servos (servos.joints): arm_joint_4"], "rev": 0}}
     assert s["busy"] is False and s["error"] == ""
     assert s["limits"] == {"max_linear": 0.0, "max_angular": 0.0, "radius": 0.0, "joints": []}
 
@@ -78,7 +78,7 @@ def test_merged_model_of_the_running_stacks(shipped):
 def test_plan_warnings():
     arm = {"connection": "servo", "joints": {"j1": (-1.5708, 1.5708)}, "actions": ["a/follow"]}
     assert plan_warnings(None, []) == [] and plan_warnings(arm, None) == []
-    assert plan_warnings(arm, []) == ["the robot has no joint j1 (the ESP32's servos: add it to"
+    assert plan_warnings(arm, []) == ["the robot has no joint j1 (smabo-mcu's servos: add it to"
                                       " servos.joints in its settings)"]
     joint = {"name": "j1", "type": "revolute", "min": -1.570796, "max": 1.570796}
     assert plan_warnings(arm, [joint]) == []

@@ -67,7 +67,7 @@ def srdf_poses(srdf: str) -> dict[str, dict]:
     for s in root.iter("group_state"):
         group, name = s.get("group"), s.get("name")
         try:
-            joints = {j.get("name"): float(j.get("value")) for j in s.iter("joint")}
+            joints = {j.get("name"): float(j.get("value", "")) for j in s.iter("joint")}
         except (TypeError, ValueError):
             continue                       # a joint with several values: not a servo
         if group and name and joints:

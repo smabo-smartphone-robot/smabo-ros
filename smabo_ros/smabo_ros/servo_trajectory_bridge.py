@@ -4,8 +4,8 @@ Exposes one ``control_msgs/FollowJointTrajectory`` action server per MoveIt
 controller in moveit_controllers.yaml (``action_names``: smabo's arm and gripper, or
 an uploaded package's controllers) and republishes each planned
 trajectory on ``/joint_trajectory`` as ``trajectory_msgs/JointTrajectory`` — which
-is exactly the shape smabo-esp32 expects over rosbridge (see design.md §4-5 and
-smabo-web ``Arm.tsx``).  The ESP32 does the time-based following itself; this node
+is exactly the shape smabo-mcu expects over rosbridge (see design.md §4-5 and
+smabo-web ``Arm.tsx``).  smabo-mcu does the time-based following itself; this node
 forwards the trajectory and watches /joint_states. A goal succeeds when every joint is
 at its last point (within ``goal_tolerance``) by the trajectory's end plus
 ``goal_time_tolerance``, and is aborted otherwise (GOAL_TOLERANCE_VIOLATED), or at once
@@ -14,16 +14,16 @@ tolerances, when given, come before the parameters (trajectory_goal.py).
 
 With ``simulate:=true`` (no real robot) the node also publishes ``/joint_states``
 from the commanded points, giving MoveIt a current robot state to plan from.
-Leave it ``false`` on hardware, where the ESP32 publishes ``/joint_states``.
+Leave it ``false`` on hardware, where smabo-mcu publishes ``/joint_states``.
 """
 
 import threading
 import time
 
+from .node_main import run
 import rclpy
 from rclpy.action import ActionServer, CancelResponse, GoalResponse
 from rclpy.callback_groups import ReentrantCallbackGroup
-from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
 
@@ -34,7 +34,7 @@ from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 
 from smabo_ros import trajectory_goal
 
-# All servo joints from smabo-esp32 config (used only for the simulated
+# All servo joints from smabo-mcu config (used only for the simulated
 # /joint_states stream so MoveIt has a complete state).
 _ALL_JOINTS = [
     "arm_joint_1", "arm_joint_2", "arm_joint_3", "arm_joint_4",
@@ -134,7 +134,7 @@ class ServoTrajectoryBridge(Node):
 
     def _wait_connected(self) -> None:
         """Just after the start, the first /joint_states may still be on its way, and a
-        trajectory sent before hub_bridge has found this node would be lost."""
+        trajectory sent before server_bridge has found this node would be lost."""
         end = time.monotonic() + self._time_tolerance
         while time.monotonic() < end and not (
                 self._heard.is_set() and (self._simulate or self._cmd_pub.get_subscription_count())):
@@ -163,7 +163,7 @@ class ServoTrajectoryBridge(Node):
             names, {t.name: t.position for t in goal_handle.request.goal_tolerance}, self._tolerance)
         deadline = times[-1] + (_dur_to_sec(goal_handle.request.goal_time_tolerance) or self._time_tolerance)
 
-        # Forward the whole trajectory to the ESP32 (it time-follows the points).
+        # Forward the whole trajectory to smabo-mcu (it time-follows the points).
         self._cmd_pub.publish(traj)
         self.get_logger().info(
             f"forwarded trajectory: {len(names)} joints, "
@@ -174,7 +174,7 @@ class ServoTrajectoryBridge(Node):
         idx = 0   # the points whose time has come
         while rclpy.ok():
             if goal_handle.is_cancel_requested:
-                # The ESP32 has the whole trajectory and would follow it to the end:
+                # smabo-mcu has the whole trajectory and would follow it to the end:
                 # the point it has reached replaces the rest
                 hold = JointTrajectory(joint_names=names)
                 hold.points = [JointTrajectoryPoint(positions=traj.points[max(idx - 1, 0)].positions)]
@@ -217,17 +217,7 @@ class ServoTrajectoryBridge(Node):
 
 
 def main(args=None) -> None:
-    rclpy.init(args=args)
-    node = ServoTrajectoryBridge()
-    executor = MultiThreadedExecutor()
-    executor.add_node(node)
-    try:
-        executor.spin()
-    except KeyboardInterrupt:
-        pass
-    finally:
-        node.destroy_node()
-        rclpy.try_shutdown()
+    run(ServoTrajectoryBridge, args, threads=0)
 
 
 if __name__ == "__main__":

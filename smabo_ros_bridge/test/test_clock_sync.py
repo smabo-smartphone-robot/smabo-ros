@@ -20,12 +20,12 @@ def test_phone_stamps_land_on_host_time_whatever_the_phone_clock():
 
 
 def test_each_device_keeps_its_own_offset():
-    esp32, phone = ClockSync(), ClockSync()
-    # ESP32: seconds since boot; phone: wall clock 0.3 s ahead of the host
-    assert esp32.to_host(12.0, 1000.004) == pytest.approx(1000.004)
+    mcu, phone = ClockSync(), ClockSync()
+    # smabo-mcu: seconds since boot; phone: wall clock 0.3 s ahead of the host
+    assert mcu.to_host(12.0, 1000.004) == pytest.approx(1000.004)
     assert phone.to_host(1000.3, 1000.006) == pytest.approx(1000.006)
     # a later message from each maps with its own offset
-    assert esp32.to_host(13.0, 1001.010) == pytest.approx(1001.004)
+    assert mcu.to_host(13.0, 1001.010) == pytest.approx(1001.004)
     assert phone.to_host(1001.3, 1001.020) == pytest.approx(1001.006)
 
 

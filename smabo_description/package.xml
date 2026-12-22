@@ -4,7 +4,7 @@
   <name>smabo_description</name>
   <version>0.2.0</version>
   <description>URDF/xacro robot model for smabo (diff-drive base + LD06 lidar + servo arm),
-    generated to match the smabo-esp32 config. Used by Nav2, MoveIt2 and the web 3D viewer.</description>
+    generated to match the smabo-mcu config. Used by Nav2, MoveIt2 and the web 3D viewer.</description>
   <maintainer email="daigaku.robot@gmail.com">smabo</maintainer>
   <license>MIT</license>
 

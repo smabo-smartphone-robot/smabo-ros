@@ -15,7 +15,7 @@ Arguments:
   limits what the connected robot can do (smabo_ros robot_limits, JSON; stack_runner
          passes it): the arm's joint ranges and speeds. Empty: those of the files.
   sim    simulate the arm: servo_trajectory_bridge publishes /joint_states from
-         commands (no ESP32 or driver needed for MoveIt). Default: $SMABO_PLAN_SIM, else false.
+         commands (no smabo-mcu or driver needed for MoveIt). Default: $SMABO_PLAN_SIM, else false.
 """
 
 import os
@@ -28,7 +28,7 @@ from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import EnvironmentVariable, LaunchConfiguration
 from launch_ros.actions import Node
 
-from smabo_ros import robot_config, robot_package
+from smabo_ros import robot_config, robot_package_check, robot_package_launch
 
 
 def _package_nodes(cfg: dict, sim: bool) -> list:
@@ -39,10 +39,10 @@ def _package_nodes(cfg: dict, sim: bool) -> list:
                              "ompl_planning.yaml")
     with open(ompl_path, encoding="utf-8") as f:
         smabo_ompl = yaml.safe_load(f)
-    params = robot_package.moveit_params(pkg, cfg["name"], smabo_ompl)
-    ctrls = robot_package.controllers(pkg)
-    joints = robot_package.movable(robot_package.urdf_info(params["robot_description"]))
-    actions = robot_package.action_names(pkg)
+    params = robot_package_launch.moveit_params(pkg, cfg["name"], smabo_ompl)
+    ctrls = robot_package_launch.controllers(pkg)
+    joints = robot_package_check.movable(robot_package_check.urdf_info(params["robot_description"]))
+    actions = robot_package_launch.action_names(pkg)
     bridged = sim or pkg["connection"] == "servo"
     nodes = [
         LogInfo(msg=f"robot {cfg['name']}: motion planning (uploaded package; controllers "

@@ -143,7 +143,7 @@ export function RobotUpload({ stack, robot }: { stack: Stack; robot: RobotState 
       <label className="servo-row">
         {tr(stack === 'plan' ? 'What moves the arm' : 'What moves the base')}
         <select value={connection} onChange={e => setConnection(e.target.value as Connection)}>
-          <option value="servo">{tr(stack === 'plan' ? 'Servos on the ESP32' : 'Wheels on the ESP32')}</option>
+          <option value="servo">{tr(stack === 'plan' ? 'Servos on smabo-mcu' : 'Wheels on smabo-mcu')}</option>
           <option value="driver">{tr(stack === 'plan' ? 'The arm\'s own ROS 2 driver' : 'The base\'s own ROS 2 driver')}</option>
         </select>
       </label>

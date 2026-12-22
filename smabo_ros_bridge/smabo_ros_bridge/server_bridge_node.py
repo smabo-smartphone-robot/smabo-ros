@@ -1,13 +1,13 @@
-"""hub_bridge: smabo-app's hub (on the phone) <-> ROS 2.
+"""server_bridge: smabo-app's server (on the phone) <-> ROS 2.
 
 Like Kachaka's ROS 2 bridge on a PC: the robot stays usable on its own (the
-phone is the hub), and this node joins it as one more client to bring the
+phone is the server), and this node joins it as one more client to bring the
 robot into ROS 2 for Nav2 and MoveIt 2.
 
-  hub  --(/scan, /wheel_vels, /joint_states, /imu/data, /speech/audio, /webrtc/offer ...)-->
+  server  --(/scan, /wheel_vels, /joint_states, /imu/data, /speech/audio, /webrtc/offer ...)-->
        ROS under the same names (the devices' stamps moved onto ROS time, clock_sync.py)
   ROS  --(/cmd_vel, /joint_trajectory, /robot_face/look_at, /speech/say, /webrtc/answer ...)-->
-       hub under the same names
+       server under the same names
 
 routing.py says which topic goes where. Messages are converted with
 rosbridge_library, the same code rosbridge_server uses.
@@ -18,30 +18,31 @@ Also, so that ROS 2 reaches everything:
             /speech/say …, and the phone's result ends the action
             (commands.py). Cancelling is not supported: the phone cannot stop
             mid-utterance on request.
-  services  /smabo/esp32/get_config, /smabo/esp32/set_config,
-            /smabo/esp32/set_mode, /smabo/phone/get_config,
-            /smabo/phone/set_config (GetConfig / SetConfig): through the hub's
+  services  /smabo/mcu/get_config, /smabo/mcu/set_config,
+            /smabo/mcu/set_mode, /smabo/phone/get_config,
+            /smabo/phone/set_config (GetConfig / SetConfig): through the server's
             HTTP relay to the device's REST API, as smabo-web does.
   topics    the commands the robot and the phone were given (by smabo-web,
             smabo-app …), as /observed/cmd_vel … (see routing.py)
-            /smabo/hub_connected (std_msgs/Bool, latched): connected to the hub
-  LLM tools /tools/list (any node's) and /smabo/tools/list (llm_tools') go to the hub as
-            one list, again on every connection: the hub keeps one list per
+            /smabo/server_connected (std_msgs/Bool, latched): connected to the server
+  LLM tools /tools/list (any node's) and /smabo/tools/list (llm_tools') go to the server as
+            one list, again on every connection: the server keeps one list per
             connection, and this node is one for all of ROS
 
   own driver  a mobile robot or an arm with its own ROS 2 driver (/robot/driver, from
             robot_manager) makes this node a device of the robot too
-            (device_link.py): /cmd_vel from the hub goes to the wheels'
+            (device_link.py): /cmd_vel from the server goes to the wheels'
             driver on /robot/cmd_vel, /joint_trajectory to the arm's actions; its
-            /odom and /joint_states go to the hub. While the driver is not there,
+            /odom and /joint_states go to the server. While the driver is not there,
             neither is the device. Nav2's /cmd_vel goes to the driver straight
-            away, and to the hub as for an ESP32.
+            away, and to the server as for a microcontroller.
 
 Parameters:
-  hub_url   ws://<phone>:9090  (smabo-app's Settings shows the address)
+  server_url   ws://<phone>:9090  (smabo-app's Settings shows the address)
   retry_s   seconds between connection attempts (default 2)
 """
 
+from typing import Any
 import asyncio
 import json
 import threading
@@ -76,23 +77,23 @@ ACTIONS = {
 }
 # service name -> (type, device, method, REST path)
 SERVICES = {
-    "smabo/esp32/get_config": (GetConfig, "smabo-esp32", "GET", "config"),
-    "smabo/esp32/set_config": (SetConfig, "smabo-esp32", "POST", "config"),
-    "smabo/esp32/set_mode": (SetConfig, "smabo-esp32", "POST", "mode"),
+    "smabo/mcu/get_config": (GetConfig, "smabo-mcu", "GET", "config"),
+    "smabo/mcu/set_config": (SetConfig, "smabo-mcu", "POST", "config"),
+    "smabo/mcu/set_mode": (SetConfig, "smabo-mcu", "POST", "mode"),
     "smabo/phone/get_config": (GetConfig, "smabo-app", "GET", "config"),
     "smabo/phone/set_config": (SetConfig, "smabo-app", "POST", "config"),
 }
-HTTP_TIMEOUT_S = 8.0   # the hub gives the device 5 s
+HTTP_TIMEOUT_S = 8.0   # the server gives the device 5 s
 DRIVER_CMD = "/robot/cmd_vel"   # the wheels' own driver listens here
-STATE_EVERY_S = 0.05   # /odom and /joint_states of a driver, to the hub
+STATE_EVERY_S = 0.05   # /odom and /joint_states of a driver, to the server
 
 
-class HubBridge(Node):
+class ServerBridge(Node):
     def __init__(self) -> None:
-        super().__init__("hub_bridge")
-        self.declare_parameter("hub_url", "")
+        super().__init__("server_bridge")
+        self.declare_parameter("server_url", "")
         self.declare_parameter("retry_s", 2.0)
-        self._url = self.get_parameter("hub_url").value
+        self._url = self.get_parameter("server_url").value
         self._retry = float(self.get_parameter("retry_s").value)
 
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
@@ -103,14 +104,14 @@ class HubBridge(Node):
             depth = latched if topic in routing.LATCHED else clock_sync.DEPTH.get(topic, 10)
             self._pubs[topic] = (self.create_publisher(ros_loader.get_message_class(msg_type), ros_topic, depth),
                                  msg_type)
-        # one clock map per device (the ESP32's clock is not the phone's)
+        # one clock map per device (smabo-mcu's clock is not the phone's)
         self._clocks = {dev: clock_sync.ClockSync() for dev in set(clock_sync.RESTAMP.values())}
         qos = QoSProfile(depth=10, reliability=ReliabilityPolicy.RELIABLE)
         for topic, msg_type in routing.outbound_table().items():
             self.create_subscription(ros_loader.get_message_class(msg_type), topic,
-                                     lambda m, t=topic: self._to_hub(t, m), qos)
+                                     lambda m, t=topic: self._to_server(t, m), qos)
 
-        self._connected_pub = self.create_publisher(Bool, "/smabo/hub_connected", latched)
+        self._connected_pub = self.create_publisher(Bool, "/smabo/server_connected", latched)
         self._connected_pub.publish(Bool(data=False))
         self._tools = commands.ToolLists()
         self.create_subscription(ToolList, "/smabo/tools/list",
@@ -133,7 +134,7 @@ class HubBridge(Node):
         self._connected = False
         self._own = OwnDriver(self, group, latched)
         if not self._url:
-            self.get_logger().error("hub_url is not set (e.g. hub_url:=ws://192.168.1.20:9090)")
+            self.get_logger().error("server_url is not set (e.g. server_url:=ws://192.168.1.20:9090)")
             return
         threading.Thread(target=self._run_loop, daemon=True).start()
 
@@ -145,34 +146,35 @@ class HubBridge(Node):
     async def _connect_forever(self) -> None:
         while rclpy.ok():
             try:
-                self._ws = await websocket_connect(routing.server_url(self._url), ping_interval=5,
-                                                  max_message_size=10_000_000)
+                ws = await websocket_connect(routing.server_url(self._url), ping_interval=5,
+                                             max_message_size=10_000_000)
+                self._ws = ws
             except Exception as e:  # unreachable phone, refused, DNS
-                self.get_logger().warning(f"hub {self._url}: {e}", throttle_duration_sec=30.0)
+                self.get_logger().warning(f"server {self._url}: {e}", throttle_duration_sec=30.0)
                 await asyncio.sleep(self._retry)
                 continue
-            self.get_logger().info(f"connected to the hub at {self._url}")
+            self.get_logger().info(f"connected to the server at {self._url}")
             for frame in routing.first_frames():
-                await self._ws.write_message(json.dumps(frame))
+                await ws.write_message(json.dumps(frame))
             self._connected = True
             self._connected_pub.publish(Bool(data=True))
-            if self._tools.any:            # the hub forgot them when we left
+            if self._tools.any:            # the server forgot them when we left
                 self._tell_tools()
             while True:
-                text = await self._ws.read_message()
+                text = await ws.read_message()
                 if text is None:
                     break
                 if isinstance(text, str):
-                    self._from_hub(text)
+                    self._from_server(text)
             self._connected = False
             self._own.left()
             self._connected_pub.publish(Bool(data=False))
-            code = self._ws.close_code
+            code = ws.close_code
             self._ws = None
-            self.get_logger().warning(f"disconnected from the hub (code {code}); retrying")
+            self.get_logger().warning(f"disconnected from the server (code {code}); retrying")
             await asyncio.sleep(self._retry)
 
-    def _from_hub(self, text: str) -> None:
+    def _from_server(self, text: str) -> None:
         parsed = routing.parse(text)
         if parsed is None:
             return
@@ -216,7 +218,7 @@ class HubBridge(Node):
         if self._send(routing.publish_frame("/tools/list", self._tools.merged())):
             self._tools.sent()
 
-    def _to_hub(self, topic: str, ros_msg) -> None:
+    def _to_server(self, topic: str, ros_msg) -> None:
         if topic == "/tools/list":
             self._send_tools(topic, ros_msg)
             return
@@ -226,7 +228,7 @@ class HubBridge(Node):
         if self._echo.is_echo(topic, values):
             return  # the server's own message, just put into ROS by us
         self._send(routing.publish_frame(topic, values))
-        self._own.command(topic, values)   # the hub does not send us our own back
+        self._own.command(topic, values)   # the server does not send us our own back
 
     def _send(self, frame: dict) -> bool:
         ws = self._ws
@@ -237,7 +239,7 @@ class HubBridge(Node):
         return True
 
     def rejoin(self) -> None:
-        """Leave the hub; _connect_forever joins again."""
+        """Leave the server; _connect_forever joins again."""
         ws = self._ws
         if ws is not None:
             self._loop.call_soon_threadsafe(ws.close)
@@ -265,7 +267,7 @@ class HubBridge(Node):
             goal_handle.abort()
         return result
 
-    # ── services: the devices' settings over the hub's HTTP relay ────────────
+    # ── services: the devices' settings over the server's HTTP relay ────────────
     def _rest(self, request, response, device: str, method: str, path: str):
         body = None
         if method == "POST":
@@ -296,16 +298,16 @@ class HubBridge(Node):
 class OwnDriver:
     """The device link of a mobile robot or an arm with its own ROS 2 driver (device_link.py)."""
 
-    def __init__(self, node: HubBridge, group, latched) -> None:
+    def __init__(self, node: ServerBridge, group, latched) -> None:
         self._node = node
         self._lock = threading.Lock()
-        self._joined = False          # on a hub that speaks our protocol
+        self._joined = False          # on a server that speaks our protocol
         self._driver: dict | None = None  # /robot/driver
         self._now: dict | None = None  # the part whose driver is there
         self._drive: device_link.DriveLink | None = None
         self._arm: device_link.ArmLink | None = None
         self._clients: dict[str, ActionClient] = {}
-        self._goals: dict[str, object] = {}
+        self._goals: dict[str, Any] = {}
         self._odom_at = 0.0
         self._odom_sent = self._joints_sent = 0.0
         self._pub = node.create_publisher(Twist, DRIVER_CMD, 10)
@@ -342,7 +344,7 @@ class OwnDriver:
             self._now = now
             if not adds or self._drive is None:
                 self._drive = device_link.DriveLink(now["mobile_robot"]) if now and now["mobile_robot"] else None
-            if not adds or before is None or before["joints"] != now["joints"]:
+            if not adds or before is None or now is None or before["joints"] != now["joints"]:
                 self._arm = device_link.ArmLink(now) if now and now["joints"] else None
         self._node.get_logger().info("own driver: " + ("not there" if now is None else ", ".join(
             (["the wheels"] if now["mobile_robot"] else []) + [j["name"] for j in now["joints"]])))
@@ -369,7 +371,7 @@ class OwnDriver:
         for g in goals.values():
             g.cancel_goal_async()
 
-    # ── the hub's side ───────────────────────────────────────────────────────
+    # ── the server's side ───────────────────────────────────────────────────────
     def joined(self) -> None:
         self._joined = True
         self._tell()
@@ -379,7 +381,7 @@ class OwnDriver:
         self._release()
 
     def command(self, topic: str, msg: dict) -> None:
-        """/cmd_vel or /joint_trajectory, from the hub or from ROS (Nav2, MoveIt 2 ...)."""
+        """/cmd_vel or /joint_trajectory, from the server or from ROS (Nav2, MoveIt 2 ...)."""
         if topic not in ("/cmd_vel", "/joint_trajectory") or not self._joined:
             return
         with self._lock:
@@ -427,7 +429,7 @@ class OwnDriver:
                 here = self._arm is arm and self._joined
                 if here:
                     self._goals[g["action"]] = handle
-            if not here:   # the hub went away while it was being asked
+            if not here:   # the server went away while it was being asked
                 handle.cancel_goal_async()
 
         self._clients[g["action"]].send_goal_async(goal).add_done_callback(accepted)
@@ -450,7 +452,7 @@ class OwnDriver:
 
 def main() -> None:
     rclpy.init()
-    node = HubBridge()
+    node = ServerBridge()
     executor = MultiThreadedExecutor()
     executor.add_node(node)
     try:

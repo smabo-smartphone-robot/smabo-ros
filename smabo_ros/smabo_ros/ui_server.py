@@ -26,10 +26,10 @@ import threading
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
-import rclpy
+from .node_main import run
 from rclpy.node import Node
 
-from smabo_ros import robot_config, robot_package
+from smabo_ros import robot_config, robot_package, robot_package_check
 from smabo_ros.robot_config import ConfigError
 from smabo_ros_bridge.origin import origin_allowed
 
@@ -62,7 +62,7 @@ class RobotApi:
         return {"deleted": name}
 
 
-MAX_BODY = robot_package.MAX_BYTES
+MAX_BODY = robot_package_check.MAX_BYTES
 
 
 class _Handler(SimpleHTTPRequestHandler):
@@ -162,16 +162,7 @@ class UiServer(Node):
 
 
 def main(args=None) -> None:
-    rclpy.init(args=args)
-    node = UiServer()
-    try:
-        rclpy.spin(node)
-    except KeyboardInterrupt:
-        pass
-    finally:
-        node.destroy_node()
-        if rclpy.ok():
-            rclpy.shutdown()
+    run(UiServer, args)
 
 
 if __name__ == "__main__":

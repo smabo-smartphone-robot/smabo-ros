@@ -86,7 +86,7 @@ describe('robot state', () => {
     robot: 'mobile', package: '', mount: 'dg01d_e', robots: [], stacks: { nav, plan }, busy: false, message: '', error: '', ...over,
   });
   it('puts the stacks and the models of /robot/state together', () => {
-    const nav = S('mobile', true, true), plan = S('arm', true, false, false, ['not ESP32 servos (servos.joints): j1']);
+    const nav = S('mobile', true, true), plan = S('arm', true, false, false, ['not smabo-mcu servos (servos.joints): j1']);
     const rest = { robot: 'mobile + arm', package: '', mount: 'dg01d_e', busy: false, message: 'start plan', error: '' };
     expect(fromMsg({ ...rest, nav, plan, robots: [{ name: 'arm', source: 'arm', nav: false, plan: true }] }))
       .toEqual({ ...rest, stacks: { nav, plan }, robots: [{ name: 'arm', source: 'arm', stacks: { nav: false, plan: true } }] });

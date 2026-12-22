@@ -196,9 +196,9 @@ def build_urdf(cfg: dict, lim: dict | None = None) -> str:
     """The URDF of smabo.urdf.xacro for this configuration with the robot's joint limits
     (robot_limits), or an uploaded package's as it is (RuntimeError when xacro fails)."""
     if "package" in cfg:
-        from . import robot_package
+        from . import robot_package, robot_package_launch
         try:
-            return robot_package.build_urdf(cfg["package"], cfg["name"])
+            return robot_package_launch.build_urdf(cfg["package"], cfg["name"])
         except (OSError, robot_package.PackageError) as e:
             raise RuntimeError(f"{cfg['name']}: {e}") from None
     from ament_index_python.packages import get_package_share_directory

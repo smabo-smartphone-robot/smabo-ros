@@ -2,7 +2,7 @@
 //
 // The English text is the key: `tr('Connect')`. ja.ts translates it, and a
 // text missing there stays English. `{name}` in a text is filled from args:
-// `tr('Hub on :{port}', { port })`.
+// `tr('Server on :{port}', { port })`.
 //
 // The setting ('auto' follows the browser) is remembered in localStorage.
 // App subscribes to `useLang`, so a change re-renders the whole page.

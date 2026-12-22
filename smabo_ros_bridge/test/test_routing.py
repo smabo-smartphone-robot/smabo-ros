@@ -9,7 +9,7 @@ def test_device_topics_go_into_ros_under_their_canonical_names():
     # raw camera signalling and audio come in too
     assert t["/webrtc/offer"][0] == "/webrtc/offer"
     assert t["/speech/audio"] == ("/speech/audio", "smabo_interfaces/msg/SpeechAudio")
-    # made by the hub: /server/info stays out; /odom comes in under another
+    # made by the server: /server/info stays out; /odom comes in under another
     # name, for odom_node to re-stamp in ROS time
     assert "/server/info" not in t
     assert t["/odom"] == ("/server/odom", "nav_msgs/msg/Odometry")
@@ -24,7 +24,7 @@ def test_the_joints_and_the_mobile_robot_are_kept_for_nodes_that_start_later():
         assert topic in routing.LATCHED
 
 
-def test_ros_commands_go_to_the_hub_under_the_same_names():
+def test_ros_commands_go_to_the_server_under_the_same_names():
     out = routing.outbound_table()
     assert out["/cmd_vel"] == "geometry_msgs/msg/Twist"
     assert "/joint_trajectory" in out and "/webrtc/answer" in out
@@ -34,7 +34,7 @@ def test_ros_commands_go_to_the_hub_under_the_same_names():
 
 
 def test_only_the_guarded_topics_go_both_ways():
-    """A topic the bridge both puts into ROS and sends to the hub has an EchoGuard (no loops)."""
+    """A topic the bridge both puts into ROS and sends to the server has an EchoGuard (no loops)."""
     ros_in = {ros for ros, _ in routing.inbound_table().values()}
     assert ros_in & set(routing.outbound_table()) == routing.both_ways()
 
@@ -84,7 +84,7 @@ def test_commands_read_from_the_server_are_seen_in_ros_under_observed():
 
 
 def test_llm_topics_pass_through():
-    # ROS nodes can register tools and answer their calls, type to the hub's
+    # ROS nodes can register tools and answer their calls, type to the server's
     # conversation host and read its answers
     out = routing.outbound_table()
     assert [out[t].split("/")[-1] for t in ("/tools/list", "/tools/result", "/llm/prompt")] == [

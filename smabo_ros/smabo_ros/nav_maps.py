@@ -7,6 +7,8 @@ map_saver writes and map_server / AMCL load.
 
 from __future__ import annotations
 
+from typing import Any
+
 import math
 import os
 import re
@@ -54,7 +56,7 @@ def list_maps(directory: str) -> list[dict]:
     ``resolution``: m per cell, 0 when it is not known)."""
     if not os.path.isdir(directory):
         return []
-    out = []
+    out: list[dict[str, Any]] = []
     for fn in os.listdir(directory):
         if not fn.endswith(".yaml"):
             continue

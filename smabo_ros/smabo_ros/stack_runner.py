@@ -23,11 +23,13 @@ later starts wait for Start SLAM / Start Navigation.
 
 from __future__ import annotations
 
+import subprocess
+
 import os
 import threading
 import time
 
-import rclpy
+from .node_main import run
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile
 from smabo_interfaces.msg import RobotLimits, RobotState
@@ -80,7 +82,7 @@ class StackRunner(Node):
         self.declare_parameter("restart_s", 10.0)
         self._restart_s = float(self.get_parameter("restart_s").value)
         self._want: str | None = None
-        self._proc = None
+        self._proc: subprocess.Popen | None = None
         self._limits: dict = {}            # the robot's, the part this stack uses
         self._limits_by: float | None = None   # until when the first start waits for them
         self._running: str | None = None   # the model the child runs with
@@ -152,17 +154,7 @@ class StackRunner(Node):
 
 
 def main(args=None) -> None:
-    rclpy.init(args=args)
-    node = StackRunner()
-    try:
-        rclpy.spin(node)
-    except KeyboardInterrupt:
-        pass
-    finally:
-        node.shutdown()
-        node.destroy_node()
-        if rclpy.ok():
-            rclpy.shutdown()
+    run(StackRunner, args, before_destroy=lambda n: n.shutdown())
 
 
 if __name__ == "__main__":

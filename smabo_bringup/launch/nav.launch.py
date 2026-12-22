@@ -38,7 +38,7 @@ from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import EnvironmentVariable, LaunchConfiguration
 from launch_ros.actions import Node
 
-from smabo_ros import robot_config, robot_limits, robot_package
+from smabo_ros import robot_config, robot_limits, robot_package_launch
 
 
 def initial_mode(slam: str, map_: str) -> str:
@@ -72,10 +72,10 @@ def _launch_setup(context):
     what = "navigation"
     if "package" in cfg:
         pkg = cfg["package"]
-        nav2_params = _written(robot_package.with_nav2_extra(
-            _read(robot_package.path_of(pkg, "nav2_params")), _read(nav2_params)))
-        cartographer_config = robot_package.path_of(pkg, "cartographer") or ""
-        slam_params = robot_package.path_of(pkg, "slam_toolbox") or ""
+        nav2_params = _written(robot_package_launch.with_nav2_extra(
+            _read(robot_package_launch.path_of(pkg, "nav2_params")), _read(nav2_params)))
+        cartographer_config = robot_package_launch.path_of(pkg, "cartographer") or ""
+        slam_params = robot_package_launch.path_of(pkg, "slam_toolbox") or ""
         slam_backend = "cartographer" if cartographer_config else "slam_toolbox"
         what = f"navigation (uploaded package; SLAM: {slam_backend})"
     else:

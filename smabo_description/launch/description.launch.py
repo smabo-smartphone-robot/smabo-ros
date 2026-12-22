@@ -1,7 +1,7 @@
 """Publish the smabo robot_description (+ optional joint_state_publisher/rviz).
 
 Other bringup launches include this to get TF for the static links. Joint angles
-for the servo joints normally come from /joint_states (ESP32 via rosbridge); set
+for the servo joints normally come from /joint_states (smabo-mcu via rosbridge); set
 ``use_jsp_gui:=true`` to drive them manually when running standalone.
 
 The configuration is picked with the xacro args of smabo.urdf.xacro, passed

@@ -28,8 +28,10 @@ Needs OCP (cadquery-ocp) and trimesh.
 
     python3 split_smabo_meshes.py ../meshes
 """
-import os, sys
-import numpy as np, trimesh
+import os
+import sys
+import numpy as np
+import trimesh
 from trimesh.transformations import translation_matrix as T, rotation_matrix as R
 from OCP.STEPCAFControl import STEPCAFControl_Reader
 from OCP.TDocStd import TDocStd_Document
@@ -127,7 +129,7 @@ def caster(h):
     ])
 
 def wheel(r=30.0, w=26.0):
-    """Wheel centred on the origin, axis along z (radius from smabo-esp32 config)."""
+    """Wheel centred on the origin, axis along z (radius from smabo-mcu config)."""
     return cyl(r, -w/2, w/2)
 
 def place(m, origin, z_dir, body_dir=None):
@@ -275,7 +277,8 @@ def tess(shape, defl, ang):
         exp.Next()
     return trimesh.Trimesh(np.array(verts), np.array(tris), process=True)
 
-def split(out, step, links, skip=(), shift={}, extras={}):
+def split(out, step, links, skip=(), shift=None, extras=None):
+    shift, extras = shift or {}, extras or {}
     doc = TDocStd_Document(TCollection_ExtendedString("d"))
     r = STEPCAFControl_Reader(); r.ReadFile(os.path.join(STEP_DIR, step)); r.Transfer(doc)
     st = XCAFDoc_DocumentTool.ShapeTool_s(doc.Main())

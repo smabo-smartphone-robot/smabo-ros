@@ -20,9 +20,9 @@ def is_docker_desktop(kernel_release: str) -> bool:
     return "linuxkit" in kernel_release
 
 
-def hub_host(hub_url: str) -> str:
+def server_host(server_url: str) -> str:
     """ws://192.168.1.20:9090 -> 192.168.1.20 ('' when not set)."""
-    return urlparse(hub_url).hostname or "" if hub_url else ""
+    return urlparse(server_url).hostname or "" if server_url else ""
 
 
 def usable_ip(ip: str) -> bool:
@@ -46,9 +46,9 @@ def route_ip(target: str) -> str:
         s.close()
 
 
-def pick_ip(hub_url: str, route=route_ip) -> str:
+def pick_ip(server_url: str, route=route_ip) -> str:
     """Our LAN address: the one facing the phone, else the default route."""
-    for target in (hub_host(hub_url), "192.0.2.1"):   # 192.0.2.1: TEST-NET, never answered
+    for target in (server_host(server_url), "192.0.2.1"):   # 192.0.2.1: TEST-NET, never answered
         if not target:
             continue
         try:

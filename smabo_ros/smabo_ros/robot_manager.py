@@ -23,7 +23,7 @@ stacks that model has are started with it.
   /robot/state    smabo_interfaces/RobotState (latched; on change and every second)
   /robot/driver   smabo_interfaces/RobotDriver (latched): the mobile robot or the arm, of
                   the models nav and plan use (running or not), that has its own ROS 2
-                  driver; hub_bridge makes it a device of smabo-app's server
+                  driver; server_bridge makes it a device of smabo-app's server
 
 The commands are services: they answer once /robot/state is as asked (or say why not);
 a stack that was started still has to come up (running).
@@ -40,27 +40,28 @@ is ready (Nav2's bt_navigator, MoveIt's move_group).
 
 from __future__ import annotations
 
+from typing import AbstractSet
+
 import os
 import threading
 
-import rclpy
+from .node_main import run
 from rcl_interfaces.msg import Parameter, ParameterType, ParameterValue
 from rcl_interfaces.srv import SetParameters
 from rclpy.callback_groups import ReentrantCallbackGroup
-from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile
 from smabo_interfaces.msg import JointInfo, MobileRobotInfo, RobotDriver, RobotLimits, RobotState
 from smabo_interfaces.srv import SetRobotModel, StackCommand
 
-from . import robot_config, robot_limits, robot_package
+from . import robot_config, robot_limits, robot_package_launch
 from .msgs import message, values
 
 # a node that is up once the stack is ready to use
 READY_NODE = {"nav": "bt_navigator", "plan": "move_group"}
 # the stack_runner of each stack's container
 RUNNER_NODE = {s: f"{s}_runner" for s in robot_config.STACKS}
-DRIVER_CMD = "/robot/cmd_vel"   # what the wheels' own driver listens on (hub_bridge publishes it)
+DRIVER_CMD = "/robot/cmd_vel"   # what the wheels' own driver listens on (server_bridge publishes it)
 DEFAULT_ASSIGN = {"nav": "mobile", "plan": "arm"}
 
 
@@ -70,10 +71,10 @@ def robot_state(cfg: dict | None, robots: list[dict], assign: dict[str, str],
                 warnings: dict[str, list[str]] | None = None,
                 revs: dict[str, int] | None = None, limits: dict | None = None) -> dict:
     """/robot/state's fields; ``cfg`` is the merged model robot_state_publisher has."""
-    own = bool(cfg) and "package" in cfg
+    own = cfg is not None and "package" in cfg
     return {
         "robot": cfg["name"] if cfg else "",
-        "package": cfg["name"] if own else "",
+        "package": cfg["name"] if cfg is not None and own else "",
         "mount": cfg["mount"] if cfg and not own else "none",
         "robots": [{"name": r["name"], "source": r["source"], **r["stacks"]} for r in robots],
         **{s: {"robot": assign[s],
@@ -90,7 +91,7 @@ def robot_state(cfg: dict | None, robots: list[dict], assign: dict[str, str],
     }
 
 
-def plan_warnings(arm: dict | None, joints: list[dict] | None, served: set[str] = frozenset(),
+def plan_warnings(arm: dict | None, joints: list[dict] | None, served: AbstractSet[str] = frozenset(),
                   running: bool = False) -> list[str]:
     """plan's warnings for an uploaded package's arm ({"connection", "joints", "actions"}).
     Planning still runs (the arm may be simulated, or not connected yet).
@@ -102,7 +103,7 @@ def plan_warnings(arm: dict | None, joints: list[dict] | None, served: set[str] 
     if arm["connection"] == "driver":
         return [f"no driver serves {a} yet: start the arm's ROS 2 driver"
                 for a in arm["actions"] if running and a not in served]
-    return robot_package.check_joints(arm["joints"], joints) if joints is not None else []
+    return robot_package_launch.check_joints(arm["joints"], joints) if joints is not None else []
 
 
 def nav_warnings(nav: dict | None, robot: dict | None, driven: bool) -> list[str]:
@@ -222,7 +223,7 @@ class RobotManager(Node):
         self.create_service(SetRobotModel, "robot/set_model",
                             lambda req, res: self._command("assign", req.stack, req.robot, res),
                             callback_group=group)
-        # the robot's joints (smabo-app's, latched by hub_bridge), to check the arm's against
+        # the robot's joints (smabo-app's, latched by server_bridge), to check the arm's against
         self.create_subscription(JointInfo, p("joints_topic"), self._on_joints, latched,
                                  callback_group=group)
         self.create_subscription(MobileRobotInfo, "mobile_robot_info", self._on_robot, latched, callback_group=group)
@@ -315,9 +316,9 @@ class RobotManager(Node):
             return None
         pkg = cfg["package"]
         return {"connection": pkg["connection"],
-                "joints": robot_package.plan_joint_ranges(pkg, cfg["name"]),
-                "actions": robot_package.action_names(pkg),
-                "driver": (robot_package.driver_arm(pkg, cfg["name"])
+                "joints": robot_package_launch.plan_joint_ranges(pkg, cfg["name"]),
+                "actions": robot_package_launch.action_names(pkg),
+                "driver": (robot_package_launch.driver_arm(pkg, cfg["name"])
                            if pkg["connection"] == "driver" else None)}
 
     @staticmethod
@@ -326,14 +327,14 @@ class RobotManager(Node):
         robot's limits by itself (robot_limits)."""
         if "package" not in cfg:
             return {"connection": "servo", "linear": None, "angular": None}
-        linear, angular = robot_package.nav_speeds(robot_package.path_of(cfg["package"], "nav2_params"))
+        linear, angular = robot_package_launch.nav_speeds(robot_package_launch.need_path(cfg["package"], "nav2_params"))
         return {"connection": cfg["package"]["connection"], "linear": linear, "angular": angular}
 
     def _tell_driver(self, nav: dict | None, arm: dict | None) -> None:
         own = (arm or {}).get("driver") or {}
-        drives = bool(nav) and nav["connection"] == "driver"
+        drives = nav is not None and nav["connection"] == "driver"
         driver = {"has_mobile_robot": drives, **own}
-        if drives:
+        if nav is not None and drives:
             driver["mobile_robot"] = {"enabled": True, "max_linear": nav["linear"] or 0.0,
                                       "max_angular": nav["angular"] or 0.0}
         if driver != self._driver:
@@ -474,18 +475,7 @@ class RobotManager(Node):
 
 
 def main(args=None) -> None:
-    rclpy.init(args=args)
-    node = RobotManager()
-    executor = MultiThreadedExecutor()
-    executor.add_node(node)
-    try:
-        executor.spin()
-    except KeyboardInterrupt:
-        pass
-    finally:
-        node.destroy_node()
-        if rclpy.ok():
-            rclpy.shutdown()
+    run(RobotManager, args, threads=0)
 
 
 if __name__ == "__main__":

@@ -1,11 +1,11 @@
 """What the bridge sends where: pure logic, no ROS (tested without ROS).
 
-The server in the phone (smabo-app, packages/smabo_hub) speaks a rosbridge v2
+The server in the phone (smabo-app, packages/smabo_server) speaks a rosbridge v2
 JSON subset. The bridge is one of the programs connected to it; topics have the
 same names both ways.
 
 Into ROS, each topic goes out under its canonical name (``/scan``,
-``/imu/data`` ...); the ESP32's and the phone's stamps are moved onto the
+``/imu/data`` ...); smabo-mcu's and the phone's stamps are moved onto the
 host's clock on the way (clock_sync.py).
 
 The commands the robot and the phone were given (``/cmd_vel``,
@@ -16,7 +16,7 @@ robot obeys, so a ROS node does not obey them a second time.
 
 Out of ROS, the canonical topics the robot obeys (``/cmd_vel`` from Nav2,
 ``/joint_trajectory`` from MoveIt, ``/webrtc/answer`` from webrtc_camera_node ...)
-go to the hub under the same names.
+go to the server under the same names.
 """
 
 import json
@@ -34,7 +34,7 @@ CLIENT = "smabo-ros-bridge"
 VERSION = "0.4.0"  # keep in step with setup.py / package.xml
 
 # Made by the server itself, not by a device. /server/info is only logged.
-HUB_ONLY = frozenset({"/server/info"})
+SERVER_ONLY = frozenset({"/server/info"})
 
 # Made by the server and put into ROS under another name. /odom: smabo-app's
 # odometry; odom_node re-stamps it in ROS time as /odom and publishes the
@@ -55,10 +55,10 @@ ECHO_S = 2.0
 
 
 def inbound_table() -> dict[str, tuple[str, str]]:
-    """canonical topic from the hub -> (ROS topic, message type)."""
+    """canonical topic from the server -> (ROS topic, message type)."""
     out = {}
     for topic, msg_type in SUBSCRIBE.items():
-        if topic in HUB_ONLY:
+        if topic in SERVER_ONLY:
             continue
         if topic in READ_COMMANDS:
             out[topic] = (OBSERVED_PREFIX + topic, msg_type)
@@ -68,7 +68,7 @@ def inbound_table() -> dict[str, tuple[str, str]]:
 
 
 def outbound_table() -> dict[str, str]:
-    """ROS topic -> message type, sent to the hub under the same name."""
+    """ROS topic -> message type, sent to the server under the same name."""
     return {t: ty for t, ty in PUBLISH.items() if t != "/hello"}
 
 
@@ -91,14 +91,14 @@ def publish_frame(topic: str, msg: dict) -> dict:
     return {"op": "publish", "topic": topic, "msg": msg}
 
 
-def server_url(hub_url: str) -> str:
+def server_url(url: str) -> str:
     """The address given (with or without ``ws://``) as the server's WebSocket."""
-    u = urlsplit(hub_url if "://" in hub_url else f"ws://{hub_url}")
+    u = urlsplit(url if "://" in url else f"ws://{url}")
     return urlunsplit((u.scheme, u.netloc, "", "", ""))
 
 
 def parse(text: str) -> tuple[str, dict] | None:
-    """A publish frame from the hub -> (canonical topic, msg); else None."""
+    """A publish frame from the server -> (canonical topic, msg); else None."""
     try:
         frame = json.loads(text)
     except ValueError:

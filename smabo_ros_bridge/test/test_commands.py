@@ -63,11 +63,11 @@ def test_results_for_other_goals_are_ignored():
     assert not c.is_result("/speech/say")
 
 
-def test_device_url_goes_through_the_hubs_relay():
-    assert commands.device_url("ws://192.0.2.5:9090", "smabo-esp32", "config") == \
-        "http://192.0.2.5:9090/devices/smabo-esp32/config"
-    assert commands.device_url("wss://hub.local/", "smabo-app", "/config") == \
-        "https://hub.local/devices/smabo-app/config"
+def test_device_url_goes_through_the_servers_relay():
+    assert commands.device_url("ws://192.0.2.5:9090", "smabo-mcu", "config") == \
+        "http://192.0.2.5:9090/devices/smabo-mcu/config"
+    assert commands.device_url("wss://server.local/", "smabo-app", "/config") == \
+        "https://server.local/devices/smabo-app/config"
     assert commands.device_url("ws://h:9090/", "a/b", "config") == "http://h:9090/devices/a%2Fb/config"
 
 
@@ -104,7 +104,7 @@ def test_tool_lists_are_merged_per_source():
     assert t.merged() == _tools("b") and t.any
 
 
-def test_the_id_of_a_tool_list_goes_to_the_hub_once():
+def test_the_id_of_a_tool_list_goes_to_the_server_once():
     t = commands.ToolLists()
     t.put("/smabo/tools/list", _tools("b"))
     t.put("/tools/list", _tools("a", gid="n-1"))

@@ -9,6 +9,8 @@ import yaml
 
 from smabo_ros import robot_config as rc
 from smabo_ros import robot_package as rp
+from smabo_ros import robot_package_check as rpc
+from smabo_ros import robot_package_launch as rpl
 
 URDF = """<?xml version="1.0"?>
 <robot name="toy">
@@ -72,11 +74,11 @@ def as_bytes(files):
 
 
 def test_find_roles_by_name_and_content():
-    roles = rp.find_roles(as_bytes(PLAN))
+    roles = rpc.find_roles(as_bytes(PLAN))
     assert roles["urdf"] == ["toy_description/urdf/toy.urdf"]
     assert roles["kinematics"] == ["toy_moveit_config/config/kinematics.yaml"]
     assert roles["controllers"] and roles["joint_limits"] and roles["srdf"]
-    nav = rp.find_roles(as_bytes(NAV))
+    nav = rpc.find_roles(as_bytes(NAV))
     assert nav["nav2_params"] == ["config/nav2_params.yaml"]
     assert nav["cartographer"] == ["config/carto.lua"]
 
@@ -85,11 +87,11 @@ def test_top_level_xacro_is_the_urdf():
     files = as_bytes({"a/robot.urdf.xacro": '<robot xmlns:xacro="x"><xacro:include filename="parts.xacro"/>'
                       '<link name="b"/></robot>',
                       "a/parts.xacro": '<robot xmlns:xacro="x"><xacro:macro name="m"/></robot>'})
-    assert rp.find_roles(files)["urdf"] == ["a/robot.urdf.xacro"]
+    assert rpc.find_roles(files)["urdf"] == ["a/robot.urdf.xacro"]
 
 
 def test_plan_package_is_complete():
-    r = rp.check("plan", as_bytes(PLAN))
+    r = rpc.check("plan", as_bytes(PLAN))
     assert r["ok"], r["errors"]
     assert r["meshes"] == {"package://toy_description/meshes/base.stl": "toy_description/meshes/base.stl",
                            "../meshes/l1.stl": "toy_description/meshes/l1.stl"}
@@ -102,7 +104,7 @@ def test_missing_and_broken_files_are_reported():
     del files["toy_description/meshes/l1.stl"]
     files["toy_moveit_config/config/moveit_controllers.yaml"] = yaml.safe_dump({
         "controller_names": ["g"], "g": {"type": "GripperCommand", "joints": ["nope"]}})
-    r = rp.check("plan", as_bytes(files))
+    r = rpc.check("plan", as_bytes(files))
     assert not r["ok"]
     text = "\n".join(r["errors"])
     assert "missing: kinematics.yaml" in text
@@ -112,35 +114,35 @@ def test_missing_and_broken_files_are_reported():
 
 def test_two_candidates_is_an_error():
     files = {**PLAN, "other/config/kinematics.yaml": PLAN["toy_moveit_config/config/kinematics.yaml"]}
-    r = rp.check("plan", as_bytes(files))
+    r = rpc.check("plan", as_bytes(files))
     assert not r["ok"] and any("2 files look like kinematics.yaml" in e for e in r["errors"])
 
 
 def test_srdf_names_must_be_in_the_urdf():
     files = {**PLAN, "toy_moveit_config/config/toy.srdf": SRDF.replace('tip_link="tool"', 'tip_link="hand"')}
-    r = rp.check("plan", as_bytes(files))
+    r = rpc.check("plan", as_bytes(files))
     assert any("no link hand" in e for e in r["errors"])
 
 
 def test_nav_package():
-    r = rp.check("nav", as_bytes(NAV))
+    r = rpc.check("nav", as_bytes(NAV))
     assert r["ok"], r["errors"]
     assert r["files"]["cartographer"] == "config/carto.lua"
     no_slam = {k: v for k, v in NAV.items() if not k.endswith(".lua")}
-    r = rp.check("nav", as_bytes(no_slam))
+    r = rpc.check("nav", as_bytes(no_slam))
     assert not r["ok"] and any("SLAM" in e for e in r["errors"])
     no_base = {**NAV, "urdf/toy.urdf": URDF.replace("base_link", "body")}
-    r = rp.check("nav", as_bytes(no_base))
+    r = rpc.check("nav", as_bytes(no_base))
     assert any("needs the link base_link" in e for e in r["errors"])
 
 
 def test_zip_paths_are_cleaned():
-    files, skipped = rp.files_from_zip(zipped({**NAV, "../evil.urdf": "x", "__MACOSX/._a.urdf": "x",
+    files, skipped = rpc.files_from_zip(zipped({**NAV, "../evil.urdf": "x", "__MACOSX/._a.urdf": "x",
                                                "README.md": "x"}, top="pkg/"))
     assert "urdf/toy.urdf" in files and skipped == 3
     assert all(not p.startswith("..") for p in files)
     with pytest.raises(rp.PackageError):
-        rp.files_from_zip(b"not a zip")
+        rpc.files_from_zip(b"not a zip")
 
 
 def test_upload_saves_a_robot_model(tmp_path):
@@ -152,12 +154,12 @@ def test_upload_saves_a_robot_model(tmp_path):
     cfg = rc.load(str(tmp_path / "toy.yaml"))
     assert cfg["name"] == "toy" and rc.stacks(cfg) == {"nav": False, "plan": True}
     assert cfg["package"]["dir"] == str(tmp_path / "toy")
-    urdf = rp.build_urdf(cfg["package"], "toy")
+    urdf = rpl.build_urdf(cfg["package"], "toy")
     assert "smabo-robot://toy/toy_description/meshes/base.stl" in urdf
     assert "file://" + str(tmp_path / "toy" / "toy_description" / "meshes" / "l1.stl") in \
-        rp.build_urdf(cfg["package"], "toy", for_moveit=True)
-    assert rp.plan_joint_ranges(cfg["package"], "toy") == {"j1": (-1.5708, 1.5708), "j2": (0.0, 1.5708)}
-    params = rp.moveit_params(cfg["package"], "toy", {"planner_configs": {}, "arm_x": {"planner_configs": []}})
+        rpl.build_urdf(cfg["package"], "toy", for_moveit=True)
+    assert rpl.plan_joint_ranges(cfg["package"], "toy") == {"j1": (-1.5708, 1.5708), "j2": (0.0, 1.5708)}
+    params = rpl.moveit_params(cfg["package"], "toy", {"planner_configs": {}, "arm_x": {"planner_configs": []}})
     assert params["ompl"] == {"planner_configs": {}}
     assert params["moveit_simple_controller_manager"]["controller_names"] == ["arm_controller"]
     assert params["publish_robot_description"] is False
@@ -182,7 +184,7 @@ def test_an_arm_with_its_own_driver(tmp_path):
     assert rp.upload(user, "toy", "plan", data, connection="driver")["saved"]
     pkg = rc.load(str(tmp_path / "toy.yaml"))["package"]
     assert pkg["connection"] == "driver" == rp.list_packages(user)[0]["connection"]
-    assert rp.action_names(pkg) == ["arm_controller/follow_joint_trajectory", "hand/gripper_cmd"]
+    assert rpl.action_names(pkg) == ["arm_controller/follow_joint_trajectory", "hand/gripper_cmd"]
     # without the mark (also every package saved before it existed): smabo's servos
     rp.upload(user, "toy", "plan", zipped(PLAN))
     assert rc.load(str(tmp_path / "toy.yaml"))["package"]["connection"] == "servo"
@@ -212,7 +214,7 @@ def test_user_dir_is_made(tmp_path, monkeypatch):
 def test_driver_arm(tmp_path):
     user = str(tmp_path)
     assert rp.upload(user, "toy", "plan", zipped(PLAN), connection="driver")["saved"]
-    got = rp.driver_arm(rc.load(str(tmp_path / "toy.yaml"))["package"], "toy")
+    got = rpl.driver_arm(rc.load(str(tmp_path / "toy.yaml"))["package"], "toy")
     assert got["controllers"] == [{"action": "arm_controller/follow_joint_trajectory",
                                    "type": "FollowJointTrajectory", "joints": ["j1", "j2"]}]
     assert got["joints"][1] == {"name": "j2", "type": "revolute", "min": 0.0, "max": 1.5708,
@@ -234,29 +236,29 @@ def test_arm_shapes(tmp_path):
         {"xyz": [0, 0, 0], "rpy": [0, 0, 0], "joint": "j1", "axis": [1, 0, 0]},
         {"xyz": [0.1, 0, 0], "rpy": [0, 0, 1.5], "joint": "j2", "axis": [0, 1, 0]}],
         "gripper_joint": "j3", "gripper_open": 0.04, "gripper_closed": 0.0}
-    assert rp.arm_shapes(urdf, srdf) == [want]
-    assert rp.arm_shapes(urdf, SRDF) == []   # no end effector: no telling where the tip is
-    assert "gripper_joint" not in rp.arm_shapes(urdf, srdf.replace('name="closed"', 'name="shut"'))[0]
+    assert rpl.arm_shapes(urdf, srdf) == [want]
+    assert rpl.arm_shapes(urdf, SRDF) == []   # no end effector: no telling where the tip is
+    assert "gripper_joint" not in rpl.arm_shapes(urdf, srdf.replace('name="closed"', 'name="shut"'))[0]
     files = {**PLAN, "toy_description/urdf/toy.urdf": urdf, "toy_moveit_config/config/toy.srdf": srdf}
     assert rp.upload(str(tmp_path), "toy", "plan", zipped(files), connection="driver")["saved"]
-    assert rp.driver_arm(rc.load(str(tmp_path / "toy.yaml"))["package"], "toy")["arms"] == [want]
+    assert rpl.driver_arm(rc.load(str(tmp_path / "toy.yaml"))["package"], "toy")["arms"] == [want]
 
 
 def test_nav_speeds(tmp_path):
     p = tmp_path / "nav2_params.yaml"
     doc = {"controller_server": {"ros__parameters": {"FollowPath": {"max_vel_x": 0.3, "max_vel_theta": 1.5}}}}
     p.write_text(yaml.safe_dump(doc))
-    assert rp.nav_speeds(str(p)) == (0.3, 1.5)
+    assert rpl.nav_speeds(str(p)) == (0.3, 1.5)
     doc["velocity_smoother"] = {"ros__parameters": {"max_velocity": [0.2, 0.0, 2.0]}}
     p.write_text(yaml.safe_dump(doc))
-    assert rp.nav_speeds(str(p)) == (0.2, 1.5)
+    assert rpl.nav_speeds(str(p)) == (0.2, 1.5)
     p.write_text(yaml.safe_dump({"bt_navigator": {"ros__parameters": {}}}))
-    assert rp.nav_speeds(str(p)) == (None, None)
+    assert rpl.nav_speeds(str(p)) == (None, None)
 
 
 def test_nav2_parameters_are_filled_in():
     smabo = {"collision_monitor": {"ros__parameters": {"a": 1}}, "route_server": {"ros__parameters": {}}, "amcl": {}}
-    got = rp.with_nav2_extra({"collision_monitor": {"ros__parameters": {"a": 2}},
+    got = rpl.with_nav2_extra({"collision_monitor": {"ros__parameters": {"a": 2}},
                               "map_server": {"ros__parameters": {"yaml_filename": "x.yaml", "topic_name": "map"}}}, smabo)
     assert got == {"collision_monitor": {"ros__parameters": {"a": 2}}, "route_server": {"ros__parameters": {}},
                    "map_server": {"ros__parameters": {"topic_name": "map"}}}
@@ -267,6 +269,6 @@ def test_an_ompl_file_with_only_the_planners(tmp_path):
     user = str(tmp_path)
     files = {**PLAN, "toy_moveit_config/config/ompl_planning.yaml": "planner_configs:\n  Q: {type: x}\n"}
     assert rp.upload(user, "toy", "plan", zipped(files))["saved"]
-    ompl = rp.moveit_params(rc.load(str(tmp_path / "toy.yaml"))["package"], "toy",
+    ompl = rpl.moveit_params(rc.load(str(tmp_path / "toy.yaml"))["package"], "toy",
                             {"planning_plugins": ["p"], "planner_configs": {"R": {}}})["ompl"]
     assert ompl == {"planning_plugins": ["p"], "planner_configs": {"Q": {"type": "x"}}}

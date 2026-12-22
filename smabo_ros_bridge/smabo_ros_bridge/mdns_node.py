@@ -4,7 +4,7 @@ Parameters:
   name      host name to publish (default smabo-ros -> smabo-ros.local)
   port      rosbridge's port (default 9090)
   ip        the address to publish (default: picked; see mdns.pick_ip)
-  hub_url   used to pick the address that faces the phone
+  server_url   used to pick the address that faces the phone
 """
 
 import platform
@@ -22,14 +22,14 @@ class MdnsNode(Node):
         name = self.declare_parameter("name", "smabo-ros").value
         port = int(self.declare_parameter("port", 9090).value)
         ip = self.declare_parameter("ip", "").value
-        hub_url = self.declare_parameter("hub_url", "").value
+        server_url = self.declare_parameter("server_url", "").value
         self._zc = self._info = None
         if not ip and mdns.is_docker_desktop(platform.release()):
             self.get_logger().warn(
                 f"Docker Desktop: {name}.local cannot be published from the container. "
                 "Run tools/announce_mdns.sh on the PC (macOS), or open the screen by the PC's address (http://<address>:9091/).")
             return
-        ip = ip or mdns.pick_ip(hub_url)
+        ip = ip or mdns.pick_ip(server_url)
         if not ip:
             self.get_logger().warn(f"no LAN address found; {name}.local is not published")
             return
@@ -45,7 +45,8 @@ class MdnsNode(Node):
             self._zc.register_service(self._info)
         except Exception as e:   # NonUniqueNameException: someone else has the name
             self.get_logger().error(f"could not publish {name}.local: {e}")
-            self._zc.close(); self._zc = self._info = None
+            self._zc.close()
+            self._zc = self._info = None
             return
         self.get_logger().info(f"published {name}.local -> {ip} (rosbridge :{port})")
 
