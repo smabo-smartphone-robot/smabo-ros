@@ -2,7 +2,7 @@
 
 Why this exists: rosbridge is a JSON-over-WebSocket bridge, so pushing camera
 frames through it as ``sensor_msgs/CompressedImage`` (base64 JSON) is slow and
-jittery. Instead this node is a **WebRTC peer** (reusing ``webrtc_hub``)
+jittery. Instead this node is a **WebRTC peer** (reusing ``webrtc_server``)
 that receives the phone's video directly (P2P, hardware codec), pulls frames and
 republishes them as a **native ``sensor_msgs/Image``** (``/camera/image_raw``)
 on the DDS bus, each with its ``sensor_msgs/CameraInfo`` (``/camera/camera_info``). Vision / Nav2 consume that with native ROS transport — fast.
@@ -16,8 +16,8 @@ messages (SessionDescription, IceCandidate, CameraPreview):
     web → /webrtc/preview/answer
     web → /webrtc/preview/ice_candidate
 
-The hub is asyncio-based while rclpy is not, so an asyncio loop runs on a
-background thread; ROS subscription callbacks schedule the hub coroutines onto
+The server is asyncio-based while rclpy is not, so an asyncio loop runs on a
+background thread; ROS subscription callbacks schedule the server coroutines onto
 it with ``run_coroutine_threadsafe``. rclpy publishers are thread-safe, so the
 frame / signaling publishes happen straight from the asyncio thread.
 
@@ -27,7 +27,7 @@ time with smabo_ros_bridge's ClockSync (the offset seen on the fastest recent
 frame). Arrival alone jitters by up to a second when the host is busy. What
 remains is a constant lag (the fastest encode + network + decode).
 
-aiortc is imported lazily by ``webrtc_hub``; without it the node logs a
+aiortc is imported lazily by ``webrtc_server``; without it the node logs a
 warning and idles (the rest of the graph still runs).
 """
 
@@ -39,7 +39,7 @@ import os
 import threading
 
 import numpy as np
-import rclpy
+from .node_main import run
 from rclpy.node import Node
 
 from camera_info_manager import CameraInfoManager
@@ -48,13 +48,13 @@ from smabo_interfaces.msg import CameraPreview, IceCandidate, SessionDescription
 from std_msgs.msg import String
 
 from smabo_ros.msgs import message, values
-from smabo_ros.webrtc_hub import WebRtcHub, prefer_ice_networks
+from smabo_ros.webrtc_server import WebRtcServer, prefer_ice_networks
 
 from smabo_ros_bridge.clock_sync import ClockSync
 
 # rosbridge has no per-client addressing: /webrtc/preview/offer reaches every open
 # smabo-web. So each web client names itself with a "peer" id in its preview /
-# answer / ICE messages, the node keeps one hub peer per id, and stamps the id into
+# answer / ICE messages, the node keeps one server peer per id, and stamps the id into
 # the offer so only that client answers. Clients without an id share this key.
 _WEB_PEER = "web"
 
@@ -80,7 +80,7 @@ class WebRtcCameraNode(Node):
         self.declare_parameter("config_topic", "vision/config")
         self.declare_parameter("capture_fps", 30.0)
         # Comma-separated CIDRs whose host ICE candidates are tried first (see
-        # webrtc_hub.prefer_ice_networks); docker-compose sets it for
+        # webrtc_server.prefer_ice_networks); docker-compose sets it for
         # Docker Desktop. Empty = aioice's default (no preference).
         self.declare_parameter("ice_prefer_networks", os.environ.get("SMABO_ICE_PREFER", ""))
 
@@ -104,12 +104,12 @@ class WebRtcCameraNode(Node):
         self._thread = threading.Thread(target=self._run_loop, daemon=True)
         self._thread.start()
 
-        self._hub = WebRtcHub(
+        self._server = WebRtcServer(
             process_frame=self._publish_frame,
             send_app=self._send_app,
             send_web=self._send_web,
         )
-        self._hub.set_fps(float(self.get_parameter("capture_fps").value))
+        self._server.set_fps(float(self.get_parameter("capture_fps").value))
 
         # Signaling subscriptions (app / web → node).
         for msg_type, topic, take in (
@@ -122,7 +122,7 @@ class WebRtcCameraNode(Node):
         self.create_subscription(
             String, self.get_parameter("config_topic").value, self._on_config, 10)
 
-        if not self._hub.available:
+        if not self._server.available:
             self.get_logger().warning(
                 "aiortc が無いため WebRTC カメラ取り込みは無効です。"
                 "python3-aiortc を入れてください（rosdep install）。")
@@ -136,9 +136,9 @@ class WebRtcCameraNode(Node):
     def _submit(self, coro) -> None:
         asyncio.run_coroutine_threadsafe(coro, self._loop)
 
-    # ----------------------------------------------------- hub callbacks
+    # ----------------------------------------------------- server callbacks
     async def _publish_frame(self, bgr) -> None:
-        """Hub hands us a BGR ndarray → publish it as sensor_msgs/Image.
+        """Server hands us a BGR ndarray → publish it as sensor_msgs/Image.
 
         Building and publishing a ~1 MB Image runs on a worker thread so the
         asyncio loop (ICE / DTLS / RTP for every peer) never stalls on it.
@@ -146,8 +146,8 @@ class WebRtcCameraNode(Node):
         if bgr is None or bgr.ndim != 3:
             return
         stamp = None
-        if self._hub.frame_time is not None:
-            stamp = self._clock_sync.to_host(*self._hub.frame_time)
+        if self._server.frame_time is not None:
+            stamp = self._clock_sync.to_host(*self._server.frame_time)
         await asyncio.get_running_loop().run_in_executor(None, self._publish_image, bgr, stamp)
 
     def _publish_image(self, bgr, stamp: float | None = None) -> None:
@@ -181,20 +181,20 @@ class WebRtcCameraNode(Node):
 
     # ------------------------------------------------------------ ROS subs
     def _on_offer(self, msg: SessionDescription) -> None:
-        self._submit(self._hub.handle_app_offer(values(msg)))
+        self._submit(self._server.handle_app_offer(values(msg)))
 
     def _on_app_ice(self, msg: IceCandidate) -> None:
-        self._submit(self._hub.add_app_ice(values(msg)))
+        self._submit(self._server.add_app_ice(values(msg)))
 
     def _on_preview(self, msg: CameraPreview) -> None:
-        do = self._hub.start_web_preview if msg.enabled else self._hub.stop_web_preview
+        do = self._server.start_web_preview if msg.enabled else self._server.stop_web_preview
         self._submit(do(msg.peer or _WEB_PEER))
 
     def _on_web_answer(self, msg: SessionDescription) -> None:
-        self._submit(self._hub.handle_web_answer(msg.peer or _WEB_PEER, values(msg)))
+        self._submit(self._server.handle_web_answer(msg.peer or _WEB_PEER, values(msg)))
 
     def _on_web_ice(self, msg: IceCandidate) -> None:
-        self._submit(self._hub.add_web_ice(msg.peer or _WEB_PEER, values(msg)))
+        self._submit(self._server.add_web_ice(msg.peer or _WEB_PEER, values(msg)))
 
     def _on_config(self, msg: String) -> None:
         try:
@@ -202,12 +202,12 @@ class WebRtcCameraNode(Node):
         except Exception:
             return
         if isinstance(patch, dict) and "capture_fps" in patch:
-            self._hub.set_fps(patch["capture_fps"])
+            self._server.set_fps(patch["capture_fps"])
 
     # --------------------------------------------------------------- teardown
     def destroy_node(self) -> bool:
         try:
-            self._submit(self._hub.close_app())
+            self._submit(self._server.close_app())
         except Exception:
             pass
         self._loop.call_soon_threadsafe(self._loop.stop)
@@ -215,15 +215,7 @@ class WebRtcCameraNode(Node):
 
 
 def main(args=None) -> None:
-    rclpy.init(args=args)
-    node = WebRtcCameraNode()
-    try:
-        rclpy.spin(node)
-    except KeyboardInterrupt:
-        pass
-    finally:
-        node.destroy_node()
-        rclpy.try_shutdown()
+    run(WebRtcCameraNode, args)
 
 
 if __name__ == "__main__":

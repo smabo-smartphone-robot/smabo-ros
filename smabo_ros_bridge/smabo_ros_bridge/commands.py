@@ -1,14 +1,14 @@
 """Commands with a result, and the devices' settings: pure logic, no ROS (tested without ROS).
 
-Commands (protocol.json ``commands``): the bridge sends a goal to the hub on
+Commands (protocol.json ``commands``): the bridge sends a goal to the server on
 ``/speech/say`` (SayCommand: an ``id`` and what to say), and the phone
 answers on ``/speech/say/result`` (CommandResult) with the same id. The statuses follow ROS 2 actions
-(accepted, then succeeded / aborted / rejected). hub_bridge_node wraps each
+(accepted, then succeeded / aborted / rejected). server_bridge_node wraps each
 command as a ROS 2 action server; this module numbers the goals, matches the
 results and waits for them.
 
-Settings: the hub relays ``/devices/<name>/<path>`` to the REST API of the device that
-gave that name (smabo-app's gateway.dart; smabo-web uses the same route). hub_bridge_node
+Settings: the server relays ``/devices/<name>/<path>`` to the REST API of the device that
+gave that name (smabo-app's gateway.dart; smabo-web uses the same route). server_bridge_node
 wraps them as ROS 2 services; :func:`device_url` builds the address.
 """
 
@@ -67,7 +67,7 @@ class Commands:
         self._results = result_topics()
 
     def goal(self, name: str, args: dict) -> tuple[str, dict]:
-        """A new goal for command [name] -> (id, publish frame for the hub)."""
+        """A new goal for command [name] -> (id, publish frame for the server)."""
         cmd = COMMANDS[name]
         gid = f"{self._prefix}-{next(self._ids)}"
         with self._lock:
@@ -80,7 +80,7 @@ class Commands:
         return topic in self._results
 
     def on_result(self, msg: dict) -> bool:
-        """A result from the hub; True if a goal of ours was waiting for it."""
+        """A result from the server; True if a goal of ours was waiting for it."""
         parsed = parse_result(msg)
         if parsed is None:
             return False
@@ -136,10 +136,10 @@ def timeout_for(name: str) -> float:
     return TIMEOUT_S.get(name, DEFAULT_TIMEOUT_S)
 
 
-# ── settings (REST through the hub) ────────────────────────────────────────
-def device_url(hub_url: str, device: str, path: str) -> str:
-    """ws://<hub>:9090 -> http://<hub>:9090/devices/<device>/<path>; ``device``: its name."""
-    u = urlsplit(hub_url)
+# ── settings (REST through the server) ────────────────────────────────────────
+def device_url(server_url: str, device: str, path: str) -> str:
+    """ws://<server>:9090 -> http://<server>:9090/devices/<device>/<path>; ``device``: its name."""
+    u = urlsplit(server_url)
     scheme = {"ws": "http", "wss": "https"}.get(u.scheme, u.scheme or "http")
     return urlunsplit((scheme, u.netloc, f"/devices/{quote(device, safe='')}/{path.lstrip('/')}", "", ""))
 
@@ -153,9 +153,9 @@ def check_json_object(text: str) -> dict:
 
 
 class ToolLists:
-    """The LLM tools registered from several ROS topics, sent to the hub as one list.
+    """The LLM tools registered from several ROS topics, sent to the server as one list.
 
-    A list may come with an id; the hub's /tools/status for the
+    A list may come with an id; the server's /tools/status for the
     list it went out in carries it."""
 
     def __init__(self) -> None:
@@ -175,7 +175,7 @@ class ToolLists:
         return any(self._lists.values())
 
     def merged(self) -> dict:
-        """The ToolList for the hub, with the id waiting for an answer if any."""
+        """The ToolList for the server, with the id waiting for an answer if any."""
         return {"id": self._asked[1], "tools": [t for ts in self._lists.values() for t in ts]}
 
     def sent(self) -> None:

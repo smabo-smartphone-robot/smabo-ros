@@ -5,14 +5,14 @@ Offered while the stack they need runs:
   Nav2 on a saved map   where_am_i, remember_place, go_to_place, go_to_position
   MoveIt2               move_arm_to_pose (the poses the robot model's SRDF names)
 
-The list goes to hub_bridge on ``/smabo/tools/list`` (latched); the bridge adds it to
+The list goes to server_bridge on ``/smabo/tools/list`` (latched); the bridge adds it to
 what other nodes register on ``/tools/list`` and sends both to the server. A call comes
 on ``/tools/call`` and is answered on ``/tools/result`` with the same id.
 
 The server decides whether a tool that moves the robot may be called (its LLM
 settings), lets one run at a time, and sends ``/tools/cancel`` when it must end;
 that cancels the Nav2 / MoveIt goal here. So does losing the server
-(``/smabo/hub_connected``).
+(``/smabo/server_connected``).
 """
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ from __future__ import annotations
 import json
 import math
 
-import rclpy
+from .node_main import run
 from action_msgs.msg import GoalStatus
 from moveit_msgs.action import MoveGroup
 from moveit_msgs.msg import Constraints, JointConstraint, MoveItErrorCodes
@@ -48,7 +48,7 @@ class LlmTools(Node):
         self._running: dict[str, bool] = {}        # stack -> ready (robot_manager)
         self._poses: dict[str, dict] = {}
         self._places: dict[str, dict] = {}
-        self._sent = None
+        self._sent: list[dict] | None = None
         # calls that move the robot: id -> {"handle": goal handle or None, "cancel": reason or None, "arm": bool}
         self._active: dict[str, dict] = {}
 
@@ -57,7 +57,7 @@ class LlmTools(Node):
         self._result_pub = self.create_publisher(ToolResult, "/tools/result", 10)
         self.create_subscription(ToolCall, "/tools/call", self._on_call, 10)
         self.create_subscription(ToolCancel, "/tools/cancel", self._on_cancel, 10)
-        self.create_subscription(Bool, "/smabo/hub_connected", self._on_hub, latched)
+        self.create_subscription(Bool, "/smabo/server_connected", self._on_server, latched)
         self.create_subscription(RobotState, "/robot/state", self._on_robot_state, latched)
         self.create_subscription(NavState, "/nav/state", self._on_nav_state, latched)
         self.create_subscription(String, "/robot_description_semantic", self._on_srdf, latched)
@@ -255,22 +255,14 @@ class LlmTools(Node):
     def _on_cancel(self, msg: ToolCancel) -> None:
         self._cancel(msg.id, msg.reason or "cancelled")
 
-    def _on_hub(self, msg: Bool) -> None:
+    def _on_server(self, msg: Bool) -> None:
         if not msg.data:
             for call_id in list(self._active):
                 self._cancel(call_id, "the server went away")
 
 
 def main(args=None) -> None:
-    rclpy.init(args=args)
-    node = LlmTools()
-    try:
-        rclpy.spin(node)
-    except KeyboardInterrupt:
-        pass
-    finally:
-        node.destroy_node()
-        rclpy.try_shutdown()
+    run(LlmTools, args)
 
 
 if __name__ == "__main__":

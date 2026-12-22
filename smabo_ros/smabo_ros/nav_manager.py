@@ -37,11 +37,10 @@ import subprocess
 import threading
 import time
 
-import rclpy
+from .node_main import run
 from geometry_msgs.msg import PoseWithCovarianceStamped
 from rclpy.callback_groups import ReentrantCallbackGroup
 from rclpy.duration import Duration
-from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile
 from rclpy.time import Time
@@ -274,18 +273,7 @@ class NavManager(Node):
 
 
 def main(args=None) -> None:
-    rclpy.init(args=args)
-    node = NavManager()
-    executor = MultiThreadedExecutor(num_threads=4)
-    executor.add_node(node)
-    try:
-        executor.spin()
-    except KeyboardInterrupt:
-        pass
-    finally:
-        node.destroy_node()
-        if rclpy.ok():
-            rclpy.shutdown()
+    run(NavManager, args, threads=4)
 
 
 if __name__ == "__main__":

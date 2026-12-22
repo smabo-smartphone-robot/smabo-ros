@@ -1,6 +1,6 @@
-"""WebRTC hub: webrtc_camera_node uses it to receive the phone's camera.
+"""WebRTC server: webrtc_camera_node uses it to receive the phone's camera.
 
-"server" below is the program that runs this hub: the single WebRTC peer for
+"server" below is the program that runs this server: the single WebRTC peer for
 camera video.
 
 Topology (the server terminates BOTH peer connections):
@@ -26,7 +26,7 @@ Signaling rides the server's WebSocket:
 aiortc gathers ICE during setLocalDescription (non-trickle), so the server's own
 candidates travel inside the offer/answer SDP and only the remote peer trickles.
 
-aiortc is imported lazily: if it (or PyAV) is not installed the hub disables
+aiortc is imported lazily: if it (or PyAV) is not installed the server disables
 itself with a one-time warning and every handler becomes a no-op, so the relay
 still serves eye control / sensors / config without camera video.
 """
@@ -99,7 +99,7 @@ def prefer_ice_networks(networks) -> list:
                 c.priority = candidate_priority(c.component, "host", local_pref=pref)
         return candidates
 
-    get_component_candidates._smabo_orig = orig
+    get_component_candidates._smabo_orig = orig  # type: ignore[attr-defined]
     ice.Connection.get_component_candidates = get_component_candidates
     if nets:
         log.info("WebRTC: preferring ICE host candidates on %s",
@@ -132,7 +132,7 @@ def _sdp_msg(desc) -> dict:
     return {"type": desc.type, "sdp": desc.sdp}
 
 
-class WebRtcHub:
+class WebRtcServer:
     def __init__(self, *, process_frame, send_app, send_web):
         # process_frame(bgr_ndarray) -> awaitable : run one frame through vision
         # send_app(dict)             -> awaitable : the answer (SessionDescription) to the app

@@ -285,7 +285,7 @@ export function Plan() {
       }
     })();
     return () => { alive = false; };
-  }, [urdfText, planRunning, rosStatus, say]);
+  }, [urdfText, planRunning, rosStatus, say, setGoal, setGroup]);
 
   // ── current state ──
   useEffect(() => {
@@ -360,7 +360,7 @@ export function Plan() {
       s.gizmo.removeEventListener('objectChange', onChange);
       s.gizmo.removeEventListener('dragging-changed', onDrag);
     };
-  }, [ikGroup, urdf]);
+  }, [ikGroup, urdf, setGoal]);
 
   useEffect(() => {
     const m = s3d.current?.marker.material as THREE.MeshBasicMaterial | undefined;

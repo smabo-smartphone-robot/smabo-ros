@@ -3,8 +3,8 @@ pure logic, no ROS (tested without ROS).
 
 Any program that says what it is of the robot is a device to the server (smabo-protocol's
 README: it tells /mobile_robot_info, /odom, /joint_info and /joint_states, and takes /cmd_vel and
-/joint_trajectory). hub_bridge does that for a ROS 2 driver, so smabo-web, the LLM's tools and the phone's tracking move the robot
-as they move an ESP32's, under the same rules (who drives, stops, limits).
+/joint_trajectory). server_bridge does that for a ROS 2 driver, so smabo-web, the LLM's tools and the phone's tracking move the robot
+as they move a microcontroller's, under the same rules (who drives, stops, limits).
 
   /cmd_vel        -> a Twist on /robot/cmd_vel, within the robot's limits; zero when the
                      commands stop coming (DriveLink)
@@ -13,7 +13,7 @@ as they move an ESP32's, under the same rules (who drives, stops, limits).
 
 from __future__ import annotations
 
-CMD_TIMEOUT_S = 0.5                 # as the ESP32's dc.cmd_timeout
+CMD_TIMEOUT_S = 0.5                 # as smabo-mcu's dc.cmd_timeout
 GOAL_EVERY_S = 0.1                  # a slider sends faster than a controller needs goals
 MAX_RAD_S = 1.0472                  # 60 deg/s, what the LLM's tool steps at
 MAX_M_S = 0.05

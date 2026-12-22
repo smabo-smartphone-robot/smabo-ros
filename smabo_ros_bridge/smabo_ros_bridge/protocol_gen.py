@@ -39,7 +39,7 @@ PUBLISH: dict[str, dict[str, str]] = {
         "/robot_face/expression/result": "smabo_interfaces/msg/CommandResult",
         "/camera/snapshot/result":       "smabo_interfaces/msg/CameraSnapshotResult",
     },
-    "esp32": {
+    "mcu": {
         "/config":            "std_msgs/msg/String",
         "/joint_info":        "smabo_interfaces/msg/JointInfo",
         "/mobile_robot_info": "smabo_interfaces/msg/MobileRobotInfo",
@@ -105,7 +105,7 @@ SUBSCRIBE: dict[str, dict[str, str]] = {
         "/server/info":                  "smabo_interfaces/msg/ServerInfo",
         "/server/clients":               "smabo_interfaces/msg/ServerClients",
     },
-    "esp32": {
+    "mcu": {
         "/cmd_vel":          "geometry_msgs/msg/Twist",
         "/joint_trajectory": "trajectory_msgs/msg/JointTrajectory",
         "/ping":             "std_msgs/msg/String",

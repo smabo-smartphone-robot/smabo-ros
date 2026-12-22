@@ -11,7 +11,7 @@ Composes, in one place:
   - robot_state_publisher (smabo_description)         → the (merged) model's URDF + static TF
   - odom_node (smabo_ros)                             → /odom in ROS time + tf (smabo-app's, or
                                                         computed here: odom_source)
-  - hub_bridge (smabo_ros_bridge)                     → smabo-app's hub on the phone <-> ROS 2
+  - server_bridge (smabo_ros_bridge)                     → smabo-app's server on the phone <-> ROS 2
                                                         (the robot's topics in, /cmd_vel etc. out)
   - rosbridge_suite                                   → WS<->ROS2 for smabo-ros's own control screen
   - ui_server (smabo_ros)                             → smabo-ros's own control screen (Navigation / Motion
@@ -30,7 +30,7 @@ Arguments:
                re-stamped in ROS time) | ros (integrated here from /wheel_vels; for
                when smabo-app's "Compute odometry" is off or its /odom is not sent
                outside: turn on "Wheel speeds (/wheel_vels)" there).
-  hub_url      ws://<phone>:9090 of smabo-app's hub (default: $SMABO_HUB_URL).
+  server_url      ws://<phone>:9090 of smabo-app's server (default: $SMABO_SERVER_URL).
                Empty: no bridge, so no robot topics (smabo-ros always reaches the
                robot through smabo-app).
   use_camera   (true)  start webrtc_camera (/camera/image_raw).
@@ -73,11 +73,29 @@ def _robot_model(context):
     ]
 
 
+def _include(share: str, name: str, condition=None, **args):
+    """Another launch file, ``<share>/launch/<name>``, with its arguments."""
+    return IncludeLaunchDescription(
+        PythonLaunchDescriptionSource(os.path.join(share, "launch", name)),
+        launch_arguments=args.items(), condition=condition)
+
+
+def _node(package: str, executable: str, **kw):
+    """A node named as its executable, printing to the screen."""
+    return Node(package=package, executable=executable, name=executable, output="screen", **kw)
+
+
+def _both(a, b):
+    """True when both launch arguments are "true"."""
+    return IfCondition(PythonExpression(["'", a, "' == 'true' and '", b, "' == 'true'"]))
+
+
 def generate_launch_description():
     use_camera = LaunchConfiguration("use_camera")
-    hub_url = LaunchConfiguration("hub_url")
+    server_url = LaunchConfiguration("server_url")
     use_rosbridge = LaunchConfiguration("use_rosbridge")
     rosbridge_port = LaunchConfiguration("rosbridge_port")
+    with_server = IfCondition(PythonExpression(["'", server_url, "' != ''"]))   # a server_url is given
 
     nodes_pkg = get_package_share_directory("smabo_ros")
     bringup = get_package_share_directory("smabo_bringup")
@@ -86,7 +104,7 @@ def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument("robot", default_value=EnvironmentVariable("SMABO_ROBOT", default_value="")),
         DeclareLaunchArgument("use_camera", default_value="true"),
-        DeclareLaunchArgument("hub_url", default_value=EnvironmentVariable("SMABO_HUB_URL", default_value="")),
+        DeclareLaunchArgument("server_url", default_value=EnvironmentVariable("SMABO_SERVER_URL", default_value="")),
         DeclareLaunchArgument("use_rosbridge", default_value="true"),
         DeclareLaunchArgument("rosbridge_port", default_value="9090"),
         DeclareLaunchArgument("use_ui", default_value="true"),
@@ -99,87 +117,35 @@ def generate_launch_description():
         OpaqueFunction(function=_robot_model),
 
         # --- odometry: /odom in ROS time + tf (smabo-app's, or from /wheel_vels here) ---
-        IncludeLaunchDescription(
-            PythonLaunchDescriptionSource(
-                os.path.join(nodes_pkg, "launch", "odom.launch.py")
-            ),
-            launch_arguments={"source": LaunchConfiguration("odom_source")}.items(),
-        ),
+        _include(nodes_pkg, "odom.launch.py", source=LaunchConfiguration("odom_source")),
 
-        # --- the phone's hub <-> ROS 2 ---
-        IncludeLaunchDescription(
-            PythonLaunchDescriptionSource(
-                os.path.join(ros_bridge, "launch", "bridge.launch.py")
-            ),
-            launch_arguments={"hub_url": hub_url}.items(),
-            condition=IfCondition(PythonExpression(["'", hub_url, "' != ''"])),
-        ),
+        # --- the phone's server <-> ROS 2 ---
+        _include(ros_bridge, "bridge.launch.py", condition=with_server, server_url=server_url),
 
         # --- tools for the server's LLM: Nav2 and MoveIt2 ---
-        Node(
-            package="smabo_ros",
-            executable="llm_tools",
-            name="llm_tools",
-            output="screen",
-            condition=IfCondition(PythonExpression(["'", hub_url, "' != ''"])),
-        ),
+        _node("smabo_ros", "llm_tools", condition=with_server),
 
         # --- rosbridge: WS <-> ROS2 ---
-        IncludeLaunchDescription(
-            PythonLaunchDescriptionSource(
-                os.path.join(bringup, "launch", "rosbridge.launch.py")
-            ),
-            launch_arguments={"port": rosbridge_port}.items(),
-            condition=IfCondition(use_rosbridge),
-        ),
+        _include(bringup, "rosbridge.launch.py", condition=IfCondition(use_rosbridge), port=rosbridge_port),
 
         # --- smabo-ros's own control screen (Navigation / Motion Plan), next to rosbridge ---
-        Node(
-            package="smabo_ros",
-            executable="ui_server",
-            name="ui_server",
-            output="screen",
-            parameters=[{"port": ParameterValue(LaunchConfiguration("ui_port"), value_type=int)}],
-            condition=IfCondition(PythonExpression(
-                ["'", use_rosbridge, "' == 'true' and '", LaunchConfiguration("use_ui"), "' == 'true'"])),
-        ),
+        _node("smabo_ros", "ui_server",
+              parameters=[{"port": ParameterValue(LaunchConfiguration("ui_port"), value_type=int)}],
+              condition=_both(use_rosbridge, LaunchConfiguration("use_ui"))),
 
         # --- <mdns_name>.local -> this PC (optional) ---
-        Node(
-            package="smabo_ros_bridge",
-            executable="mdns",
-            name="mdns",
-            output="screen",
-            parameters=[{"name": LaunchConfiguration("mdns_name"),
-                         "port": ParameterValue(rosbridge_port, value_type=int),
-                         "hub_url": hub_url}],
-            condition=IfCondition(PythonExpression(
-                ["'", use_rosbridge, "' == 'true' and '", LaunchConfiguration("use_mdns"), "' == 'true'"])),
-        ),
+        _node("smabo_ros_bridge", "mdns",
+              parameters=[{"name": LaunchConfiguration("mdns_name"),
+                           "port": ParameterValue(rosbridge_port, value_type=int),
+                           "server_url": server_url}],
+              condition=_both(use_rosbridge, LaunchConfiguration("use_mdns"))),
 
         # --- the robot model in use, switched from the screen (/robot/set_model ..., /robot/state) ---
-        Node(
-            package="smabo_ros",
-            executable="robot_manager",
-            name="robot_manager",
-            output="screen",
-            parameters=[{"robot": LaunchConfiguration("robot")}],
-        ),
+        _node("smabo_ros", "robot_manager", parameters=[{"robot": LaunchConfiguration("robot")}]),
 
         # --- robot model server (URDF / SRDF / meshes over rosbridge for the screen) ---
-        Node(
-            package="smabo_ros",
-            executable="robot_model_server",
-            name="robot_model_server",
-            output="screen",
-            condition=IfCondition(use_rosbridge),
-        ),
+        _node("smabo_ros", "robot_model_server", condition=IfCondition(use_rosbridge)),
 
         # --- camera: the phone's WebRTC video -> /camera/image_raw ---
-        IncludeLaunchDescription(
-            PythonLaunchDescriptionSource(
-                os.path.join(nodes_pkg, "launch", "camera.launch.py")
-            ),
-            condition=IfCondition(use_camera),
-        ),
+        _include(nodes_pkg, "camera.launch.py", condition=IfCondition(use_camera)),
     ])

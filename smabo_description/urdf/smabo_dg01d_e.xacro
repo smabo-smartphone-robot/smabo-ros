@@ -9,7 +9,7 @@
     chassis_link     : DG1D-E_bottom, DG01D-E_stopper1_L/R, DG01D-E_stopper2_LR, dc_motor_caster
                        + both DG01D-E motors (simplified, from the bracket pockets)
                        + ball caster (simplified, height set so the base stands level)
-    left/right_wheel_link : wheel (simplified, radius from smabo-esp32 config)
+    left/right_wheel_link : wheel (simplified, radius from smabo-mcu config)
     lidar_mount_link : ld19_base, ld19_stopper1/2 (on top of the base)
     laser            : LD19 (simplified from its CAD); the frame is on the
                        rotation axis at the scan plane, named `laser` to match

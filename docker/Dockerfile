@@ -1,6 +1,6 @@
 # smabo-ros, one image per container (see docker-compose.yml):
 #
-#   core  what runs for every robot: the bridge to smabo-app's hub, robot_state_publisher,
+#   core  what runs for every robot: the bridge to smabo-app's server, robot_state_publisher,
 #         odometry, the camera, rosbridge and smabo-ros's own control screen (built from web/)
 #   nav   Nav2 + SLAM (Cartographer / slam_toolbox) + AMCL      (robots with the mobile base)
 #   plan  MoveIt2                                              (robots with the arm)

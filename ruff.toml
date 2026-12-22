@@ -1,0 +1,12 @@
+# ruff: the usual errors (E4・E7・E9・F) and likely bugs (B).
+line-length = 120
+extend-exclude = ["web"]
+
+[lint]
+select = ["E4", "E7", "E9", "F", "B"]
+# zip(strict=) would only repeat what the tests already check
+ignore = ["B905"]
+
+[lint.per-file-ignores]
+# a one-off script that writes several short steps on one line, like the CAD it follows
+"smabo_description/scripts/split_smabo_meshes.py" = ["E701", "E702", "E741"]

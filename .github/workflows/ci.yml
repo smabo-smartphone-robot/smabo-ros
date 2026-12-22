@@ -43,6 +43,11 @@ jobs:
           python-version: "3.12"
       - name: Python and launch files compile
         run: python -m compileall -q .
+      - run: pip install -q ruff==0.17.8 mypy==2.5.0 types-PyYAML websockets
+      - name: Lint (ruff)
+        run: ruff check .
+      - name: Type check (mypy; rclpy and the messages are unknown here, see mypy.ini)
+        run: mypy smabo_ros/smabo_ros smabo_ros_bridge/smabo_ros_bridge
       - name: package.xml and URDF are well-formed XML
         run: |
           sudo apt-get install -y -qq libxml2-utils > /dev/null
@@ -62,5 +67,6 @@ jobs:
         with:
           node-version: "22"
       - run: npm ci --no-audit --no-fund
+      - run: npm run lint
       - run: npm test
       - run: npm run build

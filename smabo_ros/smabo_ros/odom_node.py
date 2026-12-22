@@ -2,8 +2,8 @@
 
 Where the odometry comes from (parameter ``source``, bringup ``odom_source``):
 
-  app (default)  smabo-app's server integrates the ESP32's /wheel_vels
-                 (packages/smabo_hub, odometry.dart). hub_bridge puts its /odom
+  app (default)  smabo-app's server integrates smabo-mcu's /wheel_vels
+                 (packages/smabo_server, odometry.dart). server_bridge puts its /odom
                  into ROS as ``server/odom``, stamped with the phone's clock; this
                  node republishes it on ``odom`` stamped with ROS time.
   ros            this node integrates ``/wheel_vels`` itself (odometry_core, the same
@@ -17,7 +17,7 @@ Either way the stamp is ROS time, the clock Nav2 / SLAM / AMCL compare tf agains
 
 import math
 
-import rclpy
+from .node_main import run
 from geometry_msgs.msg import Quaternion, TransformStamped
 from nav_msgs.msg import Odometry
 from rclpy.node import Node
@@ -115,15 +115,7 @@ class OdomNode(Node):
 
 
 def main(args=None) -> None:
-    rclpy.init(args=args)
-    node = OdomNode()
-    try:
-        rclpy.spin(node)
-    except KeyboardInterrupt:
-        pass
-    finally:
-        node.destroy_node()
-        rclpy.try_shutdown()
+    run(OdomNode, args)
 
 
 if __name__ == "__main__":

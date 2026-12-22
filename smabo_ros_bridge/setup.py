@@ -18,12 +18,12 @@ setup(
     zip_safe=True,
     maintainer="smabo",
     maintainer_email="daigaku.robot@gmail.com",
-    description="smabo-app's hub <-> ROS 2",
+    description="smabo-app's server <-> ROS 2",
     license="MIT",
     tests_require=["pytest"],
     entry_points={
         "console_scripts": [
-            "hub_bridge = smabo_ros_bridge.hub_bridge_node:main",
+            "server_bridge = smabo_ros_bridge.server_bridge_node:main",
             "rosbridge = smabo_ros_bridge.rosbridge:main",
             "mdns = smabo_ros_bridge.mdns_node:main",
         ],

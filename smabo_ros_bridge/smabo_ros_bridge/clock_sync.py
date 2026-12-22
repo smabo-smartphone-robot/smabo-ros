@@ -1,6 +1,6 @@
 """Devices' stamps onto the host's clock: pure logic, no ROS (tested without ROS).
 
-smabo-esp32 stamps its messages with ``ticks_ms`` (milliseconds since boot): it
+smabo-mcu stamps its messages with ``ticks_ms`` (milliseconds since boot): it
 has no clock in common with the ROS host. Passed through, the ROS graph sees
 data from "1970 + uptime": MoveIt rejects every execution ("couldn't receive
 full current joint state within 1s") and AMCL / slam_toolbox drop the scans.
@@ -16,16 +16,16 @@ they were measured (``time_increment`` apart), so Cartographer can undo the
 smear of a scan taken while turning.
 
 The phone's 100 Hz IMU is stamped on the phone's clock, which is not the
-ESP32's: it gets a ClockSync of its own, and lands on ROS time the same way
+smabo-mcu's: it gets a ClockSync of its own, and lands on ROS time the same way
 webrtc_camera_node puts the phone's camera frames there, so visual-inertial
 odometry sees both on one clock.
 """
 
 from collections import deque
 
-# hub topic -> whose clock its header stamp is on
-RESTAMP = {"/joint_states": "esp32", "/scan": "esp32", "/imu/data": "app"}
-# high-rate streams get a deep queue: the hub hands messages over in bursts
+# server topic -> whose clock its header stamp is on
+RESTAMP = {"/joint_states": "mcu", "/scan": "mcu", "/imu/data": "app"}
+# high-rate streams get a deep queue: the server hands messages over in bursts
 DEPTH = {"/imu/data": 200}   # 2 s of a 100 Hz IMU
 
 
@@ -64,7 +64,9 @@ class ClockSync:
 def restamp(msg: dict, sync: ClockSync, arrival: float) -> dict:
     """[msg] (rosbridge JSON with a ``header``) with its stamp moved onto the host's clock."""
     header = msg.get("header")
-    stamp = header.get("stamp") if isinstance(header, dict) else None
+    if not isinstance(header, dict):
+        return msg
+    stamp = header.get("stamp")
     if not isinstance(stamp, dict):
         return msg
     taken = float(stamp.get("sec", 0)) + float(stamp.get("nanosec", 0)) * 1e-9

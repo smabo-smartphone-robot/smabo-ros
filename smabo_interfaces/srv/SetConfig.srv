@@ -1,5 +1,5 @@
 # Change a device's settings with a JSON patch (smabo_ros_bridge:
-# /smabo/esp32/set_config, /smabo/esp32/set_mode, /smabo/phone/set_config).
+# /smabo/mcu/set_config, /smabo/mcu/set_mode, /smabo/phone/set_config).
 # Only the keys given change, like smabo-web's settings tab.
 string json
 ---

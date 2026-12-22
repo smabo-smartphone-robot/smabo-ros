@@ -18,6 +18,9 @@ function wsUrl(host: string): string {
   return /^wss?:\/\//.test(host) ? host : `ws://${host}`;
 }
 
+/** The rosbridge operations an action goal gets back (feedback, result, status). */
+type RosbridgeOp = { op?: string; values?: unknown; status?: unknown; level?: string; msg?: unknown } | null | undefined;
+
 class RosClient {
   private _ros: ROSLIB.Ros | null = null;
   private _status: ConnStatus = 'disconnected';
@@ -133,17 +136,17 @@ class RosClient {
   ): () => void {
     const ros = this._ros as unknown as {
       callOnConnection: (m: unknown) => void;
-      on: (id: string, cb: (m: any) => void) => void;
-      off?: (id: string, cb: (m: any) => void) => void;
+      on: (id: string, cb: (m: RosbridgeOp) => void) => void;
+      off?: (id: string, cb: (m: RosbridgeOp) => void) => void;
     } | null;
     if (!ros) return () => {};
 
     const id = `goal_${action.replace(/\W/g, '_')}_${Date.now()}`;
-    const onMsg = (msg: any) => {
+    const onMsg = (msg: RosbridgeOp) => {
       if (msg?.op === 'action_feedback') handlers.onFeedback?.(msg.values);
       else if (msg?.op === 'action_result') { handlers.onResult?.(msg.values, msg.status); ros.off?.(id, onMsg); }
     };
-    const onStatus = (m: any) => {
+    const onStatus = (m: RosbridgeOp) => {
       if (m?.level === 'error') { handlers.onError?.(String(m.msg ?? 'rosbridge error')); ros.off?.(id, onMsg); }
     };
     ros.on(id, onMsg);

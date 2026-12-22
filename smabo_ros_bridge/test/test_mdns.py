@@ -6,10 +6,10 @@ def test_docker_desktop_kernel():
     assert not mdns.is_docker_desktop("6.8.0-45-generic")
 
 
-def test_hub_host():
-    assert mdns.hub_host("ws://192.168.1.20:9090/") == "192.168.1.20"
-    assert mdns.hub_host("ws://smabo-app.local:9090/") == "smabo-app.local"
-    assert mdns.hub_host("") == ""
+def test_server_host():
+    assert mdns.server_host("ws://192.168.1.20:9090/") == "192.168.1.20"
+    assert mdns.server_host("ws://smabo-app.local:9090/") == "smabo-app.local"
+    assert mdns.server_host("") == ""
 
 
 def test_usable_ip():

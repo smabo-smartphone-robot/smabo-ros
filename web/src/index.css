@@ -552,7 +552,7 @@ details[open] > summary::before {
 /* Wide layout: panes have a fixed size, so let content measure the full pane
    (cqh) — e.g. a camera fits the pane instead of overflowing it. */
 
-/* ESP32 Wi-Fi setup over Bluetooth */
+/* smabo-mcu Wi-Fi setup over Bluetooth */
 
 /* ===== Dialog (Connection) ===== */
 

@@ -22,7 +22,7 @@ export interface StackState {
   available: boolean;
   /** it is ready (bt_navigator / move_group is running) */
   running: boolean;
-  /** things to check that do not stop it (plan: the arm's joints vs the ESP32's servos) */
+  /** things to check that do not stop it (plan: the arm's joints vs smabo-mcu's servos) */
   warnings: string[];
 }
 

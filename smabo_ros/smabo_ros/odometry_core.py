@@ -6,7 +6,7 @@ values and odom_node builds the ROS messages. Wheel geometry, covariance and
 frame names come from what the server tells of the robot (``/mobile_robot_info``, ``update_robot()``).
 
 Both integrators are checked against smabo-protocol's odometry_cases.json
-(test/odometry_cases.json here, packages/smabo_hub/test/ in smabo-app), so
+(test/odometry_cases.json here, packages/smabo_server/test/ in smabo-app), so
 change them together.
 """
 

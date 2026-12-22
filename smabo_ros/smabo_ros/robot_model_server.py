@@ -18,7 +18,7 @@ restricted to mesh extensions inside their folder so no other file can be read.
 import array
 import os
 
-import rclpy
+from .node_main import run
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from std_msgs.msg import String
@@ -90,7 +90,7 @@ class RobotModelServer(Node):
         try:
             share = os.path.abspath(get_package_share_directory(pkg))
         except PackageNotFoundError:
-            raise FileNotFoundError(f"package not found: {pkg}")
+            raise FileNotFoundError(f"package not found: {pkg}") from None
         # Lexical check only (normpath, not realpath): with `colcon build
         # --symlink-install` every share file is a symlink into src/, so resolving
         # links would reject all meshes. ".." traversal is still caught here.
@@ -104,15 +104,7 @@ class RobotModelServer(Node):
 
 
 def main(args=None) -> None:
-    rclpy.init(args=args)
-    node = RobotModelServer()
-    try:
-        rclpy.spin(node)
-    except KeyboardInterrupt:
-        pass
-    finally:
-        node.destroy_node()
-        rclpy.try_shutdown()
+    run(RobotModelServer, args)
 
 
 if __name__ == "__main__":

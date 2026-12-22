@@ -15,8 +15,8 @@
 smabo を **ROS 2 につなぐ PC 側のパッケージ一式**です。Nav2（ナビゲーション）と MoveIt 2（アームの動作計画）を使うときに加えます。
 
 smabo の基本機能（走行・アーム・表情・発話・オドメトリ・LiDAR の表示・カメラ・音声認識・画像処理）は、
-smabo-app（スマホ）と smabo-esp32 だけで動きます。スマホの smabo-app が **サーバー**（:9090）になり、
-ESP32 とブラウザ（smabo-web）はスマホにつなぎます。
+smabo-app（スマホ）と smabo-mcu だけで動きます。スマホの smabo-app が **サーバー**（:9090）になり、
+マイコンとブラウザ（smabo-web）はスマホにつなぎます。
 
 このリポジトリの `smabo_ros_bridge` は、カチャカの PC 側 ROS 2 ブリッジと同じ考え方で、
 **smabo-app のサーバーにクライアントとしてつなぎ**、smabo の通信を ROS 2 のトピックに変換します。
@@ -45,12 +45,12 @@ smabo-ros は、smabo-app のサーバーにつなぐ機能拡張の実装例の
 | パッケージ | ビルドタイプ | 内容 |
 |-----------|------------|------|
 | `smabo_interfaces` | ament_cmake | カスタムメッセージ（smabo-app とやり取りする型は smabo-protocol の `gen.py` が生成。`/robot/state`・`/nav/state` などは smabo-ros のもの）、サービス（`GetFile.srv` = URDF / SRDF / メッシュの取得、`SaveMap.srv` など）、アクション（`Say`・`SetExpression`） |
-| `smabo_ros_bridge` | ament_python | `hub_bridge`（smabo-app のサーバー ⇄ ROS 2。下記「smabo-app とのつなぎ方」）。トピックの表 `protocol_gen.py`（smabo-protocol の `gen.py` が生成） |
+| `smabo_ros_bridge` | ament_python | `server_bridge`（smabo-app のサーバー ⇄ ROS 2。下記「smabo-app とのつなぎ方」）。トピックの表 `protocol_gen.py`（smabo-protocol の `gen.py` が生成） |
 | `smabo_ros`  | ament_python | `odom_node`（smabo-app の `/odom` を ROS の時刻に直して `/odom`+tf。`odom_source:=ros` では `/wheel_vels` から自分で計算）、`servo_trajectory_bridge`（MoveIt の FollowJointTrajectory→`/joint_trajectory`。`/joint_states` を見て、目標に着いたら成功、着かなければ失敗を返す）、`webrtc_camera_node`（smabo-app の WebRTC 映像を終端し `sensor_msgs/Image`＝`/camera/image_raw` を publish）、`robot_model_server`（URDF / SRDF / メッシュを `/smabo/get_file` で rosbridge クライアントへ提供）、`llm_tools`（Nav2 と MoveIt2 を smabo-app の LLM のツールにする） |
 | `smabo_description` | ament_cmake | URDF/xacro ロボットモデル。smabo-hardware の STEP から生成したメッシュ（`scripts/split_smabo_meshes.py`）。共通の `base_link` に arm / hand / breadboard / tt_motor / neck を xacro 引数で取り付け。ロボットの構成（`robots/*.yaml`） |
 | `smabo_moveit_config` | ament_cmake | MoveIt2 設定（SRDF は xacro。`arm` グループ＝`arm_joint_1..3`（位置のみの IK）、`gripper`＝`arm_joint_4`、`head`＝`head_pan`（`mount:=neck` 時）） |
 | `smabo_navigation` | ament_cmake | Nav2 設定（costmap は `/scan`、AMCL/SLAM、プレースホルダ地図）。`nav_manager`（SLAM↔AMCL 切替・地図保存）は `smabo_ros` |
-| `smabo_bringup` | ament_cmake | 起動 launch。`bringup.launch.py`（core: hub_bridge＋rosbridge＋odom＋RSP＋camera＋robot_manager）・`nav.launch.py`（Nav2）・`plan.launch.py`（MoveIt2）と Docker 連携 |
+| `smabo_bringup` | ament_cmake | 起動 launch。`bringup.launch.py`（core: server_bridge＋rosbridge＋odom＋RSP＋camera＋robot_manager）・`nav.launch.py`（Nav2）・`plan.launch.py`（MoveIt2）と Docker 連携 |
 | `web/`（colcon の対象外） | Vite＋React | smabo-ros の操作画面（Navigation・Motion Plan）。Docker のイメージを作るときにビルドし、`smabo_ros` の `ui_server` が `:9091` で配る |
 
 > 現状は **ビルド可能な雛形（scaffold）**です。sim/単体で起動確認できる状態までを対象とし、
@@ -60,12 +60,12 @@ smabo-ros は、smabo-app のサーバーにつなぐ機能拡張の実装例の
 
 ```mermaid
 flowchart TB
-  esp["🔌 smabo-esp32"] <-->|WebSocket| hub
-  web["🖥️ smabo-web"] <-->|WebSocket| hub
-  hub["📱 smabo-app のサーバー（スマホ :9090）"]
+  esp["🔌 smabo-mcu"] <-->|WebSocket| server
+  web["🖥️ smabo-web"] <-->|WebSocket| server
+  server["📱 smabo-app のサーバー（スマホ :9090）"]
   subgraph ros["🤖 smabo-ros（PC・ROS 2）"]
     subgraph core["core コンテナ（いつも）"]
-      hb["hub_bridge<br/>smabo_ros_bridge"]
+      hb["server_bridge<br/>smabo_ros_bridge"]
       odom["odom_node<br/>smabo-app の /odom → ROS の時刻 (+tf)<br/>odom_source:=ros: /wheel_vels から計算"]
       cam["webrtc_camera_node<br/>→ /camera/image_raw"]
       sm["robot_manager<br/>nav・plan の開始・停止<br/>/robot/state"]
@@ -80,19 +80,19 @@ flowchart TB
     end
     hb --> odom
   end
-  hub <-->|"WebSocket"| hb
-  hub -.->|"カメラ映像（WebRTC）"| cam
+  server <-->|"WebSocket"| hb
+  server -.->|"カメラ映像（WebRTC）"| cam
   classDef here fill:#fde7c8,stroke:#d9822b,stroke-width:3px,color:#222
   class ros here
 ```
 
 - ロボットのトピック（`/scan`・`/wheel_vels`・`/joint_states`・`/imu/data` など）は、smabo-app から
-  `hub_bridge` を通って ROS 2 に入ります。ROS 2 が出す `/cmd_vel`・`/joint_trajectory` などは、
-  `hub_bridge` が smabo-app へ送り、smabo-app が ESP32 などへ届けます。
+  `server_bridge` を通って ROS 2 に入ります。ROS 2 が出す `/cmd_vel`・`/joint_trajectory` などは、
+  `server_bridge` が smabo-app へ送り、smabo-app がマイコンなどへ届けます。
 - ナビゲーションと動作計画の操作は、smabo-ros が自分で配る画面（`http://<PC>:9091/`、`web/`）で行います。
   地図・コストマップ・TF・アクションなど ROS 2 のものを扱うので、画面は同じ PC の rosbridge に直接つなぎます。
-  smabo-web は smabo 本体（smabo-app・smabo-esp32）の画面で、ROS のことは知りません。smabo-web の
-  接続確認にある、つながっているものの一覧では、`hub_bridge` がつながっているかを確かめられます。
+  smabo-web は smabo 本体（smabo-app・smabo-mcu）の画面で、ROS のことは知りません。smabo-web の
+  接続確認にある、つながっているものの一覧では、`server_bridge` がつながっているかを確かめられます。
 - 画像処理（顔・色・ArUco・QR と追従）と音声認識はスマホ（smabo-app）が行います。
   自分で ROS 2 のノードを書いて画像や音声を扱うための経路として、次の 2 つを残しています。
   - カメラ: `webrtc_camera_node` が `/camera/image_raw`（`sensor_msgs/Image`）と `/camera/camera_info`（`sensor_msgs/CameraInfo`）を出します。
@@ -102,23 +102,23 @@ flowchart TB
 > **カメラ映像は WebSocket を通しません。** smabo-app と `webrtc_camera_node` が WebRTC で直接つながり、
 > フレームを `sensor_msgs/Image`（`/camera/image_raw`）として DDS に流します。シグナリング
 > （`/webrtc/offer`・`/webrtc/answer`・`/webrtc/ice_candidate`）だけが小さいメッセージとして smabo-app と
-> `hub_bridge` を通ります。
+> `server_bridge` を通ります。
 
-smabo-ros は、いつも smabo-app を通してロボットにつなぎます。`hub_url` を空にすると `hub_bridge` は起動せず、
+smabo-ros は、いつも smabo-app を通してロボットにつなぎます。`server_url` を空にすると `server_bridge` は起動せず、
 ロボットのトピックは ROS 2 に入りません。
 
 ### トピック対応表
 
-`hub_bridge` は、smabo-app から受けたトピックを、そのままの名前（`/scan`・`/imu/data` など）で ROS 2 に
-publish します。ESP32 とスマホが付けた時刻は、ROS の時刻に直してから出します（`smabo_ros_bridge/clock_sync.py`）。
+`server_bridge` は、smabo-app から受けたトピックを、そのままの名前（`/scan`・`/imu/data` など）で ROS 2 に
+publish します。マイコンとスマホが付けた時刻は、ROS の時刻に直してから出します（`smabo_ros_bridge/clock_sync.py`）。
 smabo-ros の操作画面も、rosbridge にそのままの名前で送ります。
 
 | トピック | 送るもの | 処理 |
 |---|---|---|
-| `/wheel_vels` | ESP32 | 車輪の速さ。`odom_source:=ros` のとき `odom_node` が積分 → `/odom` |
+| `/wheel_vels` | マイコン | 車輪の速さ。`odom_source:=ros` のとき `odom_node` が積分 → `/odom` |
 | `/server/odom` | smabo-app | smabo-app が計算した `/odom`。`odom_node` が ROS の時刻に直して `/odom` と TF を出します |
-| `/scan` | ESP32 | Nav2 costmap・SLAM の入力（LD06 はマイコン直結）。時刻を ROS の時刻に直す |
-| `/joint_states` | ESP32 | RSP / MoveIt の現在状態。時刻を ROS の時刻に直す |
+| `/scan` | マイコン | Nav2 costmap・SLAM の入力（LD06 はマイコン直結）。時刻を ROS の時刻に直す |
+| `/joint_states` | マイコン | RSP / MoveIt の現在状態。時刻を ROS の時刻に直す |
 | `/joint_info` | smabo-app | 関節の一覧（名前・範囲・有効かなど）。`robot_manager` が、取り込んだアームの関節と合っているかを見る。latched |
 | `/mobile_robot_info` | smabo-app | 移動ロボットの情報（走れるか・速さの上限・車輪の間隔など）。`odom_source:=ros` のとき `odom_node` が読む。latched |
 | `/imu/data` | smabo-app | スマホの IMU（100 Hz）。時刻を ROS の時刻に直す |
@@ -128,27 +128,27 @@ smabo-ros の操作画面も、rosbridge にそのままの名前で送ります
 
 トピックの表は `smabo_ros_bridge.protocol_gen`（smabo-protocol の `gen.py` が生成）にまとめています。
 
-### smabo-app とのつなぎ方（hub_bridge）
+### smabo-app とのつなぎ方（server_bridge）
 
 | 向き | トピック |
 |---|---|
-| smabo-app → ROS 2 | `/scan`・`/wheel_vels`・`/joint_states`・`/config`（ESP32）、`/joint_info`・`/mobile_robot_info`・`/imu/data`・`/gps/fix`・`/webrtc/offer`・`/webrtc/ice_candidate`（smabo-app）。smabo-app の設定「外部に送信するデータ」で選んだもの: `/speech_to_text`（認識した文字）または `/speech/audio`（音声データ）、`/vision/detections`・`/vision/markers`（画像処理の結果） |
+| smabo-app → ROS 2 | `/scan`・`/wheel_vels`・`/joint_states`・`/config`（マイコン）、`/joint_info`・`/mobile_robot_info`・`/imu/data`・`/gps/fix`・`/webrtc/offer`・`/webrtc/ice_candidate`（smabo-app）。smabo-app の設定「外部に送信するデータ」で選んだもの: `/speech_to_text`（認識した文字）または `/speech/audio`（音声データ）、`/vision/detections`・`/vision/markers`（画像処理の結果） |
 | ROS 2 → smabo-app | `/cmd_vel`・`/joint_trajectory`・`/robot_face/expression`・`/robot_face/look_at`・`/speech/say`・`/speech_to_text`・`/webrtc/answer` |
 | アクション | `/smabo/say`（`smabo_interfaces/action/Say`）・`/smabo/set_expression`（`SetExpression`）。スマホが話し終えた・表情を変えたなどの結果が返ります |
-| サービス | `/smabo/esp32/get_config`・`/smabo/esp32/set_config`・`/smabo/esp32/set_mode`・`/smabo/phone/get_config`・`/smabo/phone/set_config`（設定。smabo-app の `/devices/…` を通ります） |
+| サービス | `/smabo/mcu/get_config`・`/smabo/mcu/set_config`・`/smabo/mcu/set_mode`・`/smabo/phone/get_config`・`/smabo/phone/set_config`（設定。smabo-app の `/devices/…` を通ります） |
 
 | パラメータ | 既定 | 説明 |
 |---|---|---|
-| `hub_url` | （空） | `ws://<スマホのアドレス>:9090`。smabo-app の設定画面にアドレスが出ます |
+| `server_url` | （空） | `ws://<スマホのアドレス>:9090`。smabo-app の設定画面にアドレスが出ます |
 | `retry_s` | `2.0` | つながらないとき、次に試すまでの秒数 |
 
 つながらないとき・切れたときは、`retry_s` ごとにつなぎ直します。
 
 `/speech_to_text` は両方向に流れます。smabo-app から届いて ROS 2 に出した文字が戻ってきたものは、
-`hub_bridge` が送り返しません（2 秒以内に届いた同じ内容。`routing.EchoGuard`）。
+`server_bridge` が送り返しません（2 秒以内に届いた同じ内容。`routing.EchoGuard`）。
 
 ```bash
-ros2 launch smabo_ros_bridge bridge.launch.py hub_url:=ws://192.168.1.20:9090
+ros2 launch smabo_ros_bridge bridge.launch.py server_url:=ws://192.168.1.20:9090
 ```
 
 
@@ -160,10 +160,10 @@ ROS 2 Jazzy・Nav2・MoveIt2・rosbridge を含む環境を Docker で用意し�
 ```bash
 cd ~/github/smabo-repos/smabo-ros
 docker compose build
-SMABO_HUB_URL=ws://192.168.1.20:9090 docker compose up
+SMABO_SERVER_URL=ws://192.168.1.20:9090 docker compose up
 ```
 
-`SMABO_HUB_URL` は smabo-app のサーバーです（アドレスは smabo-app の設定画面に出ます）。
+`SMABO_SERVER_URL` は smabo-app のサーバーです（アドレスは smabo-app の設定画面に出ます）。
 Nav2・MoveIt2 は、smabo-ros の操作画面の Navigation / Motion Plan タブで、それぞれ別々に開始・停止します
 （「Nav2 を開始」「MoveIt を開始」）。片方だけでも、両方同時にでも動かせます（下記「ロボットのモデルとコンテナ」）。
 
@@ -175,13 +175,13 @@ Nav2・MoveIt2 は、smabo-ros の操作画面の Navigation / Motion Plan タ�
 
 ```bash
 # ナビゲーションだけ使う（plan のコンテナを起動しない）
-SMABO_HUB_URL=ws://192.168.1.20:9090 docker compose up core nav
+SMABO_SERVER_URL=ws://192.168.1.20:9090 docker compose up core nav
 
 # 動作計画だけ、sim で（実機なし。servo_trajectory_bridge が /joint_states を疑似配信）
 SMABO_ROBOT=arm SMABO_PLAN_SIM=true docker compose up core plan
 
 # 保存済みの地図で、起動してすぐナビゲーション
-SMABO_ROBOT=mobile SMABO_MAP=room_1 SMABO_HUB_URL=ws://192.168.1.20:9090 docker compose up
+SMABO_ROBOT=mobile SMABO_MAP=room_1 SMABO_SERVER_URL=ws://192.168.1.20:9090 docker compose up
 
 # 使うコンテナだけビルドする
 docker compose build core nav
@@ -206,7 +206,7 @@ tools/announce_mdns.sh
 |---|---|---|
 | `robot` | `$SMABO_ROBOT` → `base` | 起動したときのロボットのモデル（下記「ロボットのモデルとコンテナ」）。このモデルにある機能は、起動してすぐ動きます |
 | `odom_source` | `app` | 車輪のオドメトリをどこで計算するか。`app`（smabo-app の `/odom` を使う）／ `ros`（`/wheel_vels` から smabo-ros で計算する。上の「オドメトリ」を参照） |
-| `hub_url` | `$SMABO_HUB_URL` →（空） | smabo-app のサーバー（`ws://<スマホ>:9090`）。空なら `hub_bridge` を起動しません |
+| `server_url` | `$SMABO_SERVER_URL` →（空） | smabo-app のサーバー（`ws://<スマホ>:9090`）。空なら `server_bridge` を起動しません |
 | `use_camera` / `use_rosbridge` | `true` | `webrtc_camera_node`・rosbridge の起動可否 |
 | `rosbridge_port` | `9090` | rosbridge のポート |
 | `use_ui` | `true` | smabo-ros の操作画面（`ui_server`）を配る（rosbridge を起動するときだけ） |
@@ -259,7 +259,7 @@ rosdep install -y -i --from-paths .   # 必要なパッケージを入れる（p
 ./build.sh        # ワークスペース作成＋リンク＋colcon build（全パッケージ）
 source ~/smabo_ws/install/setup.bash
 
-SMABO_ROBOT=mobile ros2 launch smabo_bringup bringup.launch.py hub_url:=ws://192.168.1.20:9090   # core
+SMABO_ROBOT=mobile ros2 launch smabo_bringup bringup.launch.py server_url:=ws://192.168.1.20:9090   # core
 SMABO_ROBOT=mobile ros2 launch smabo_bringup nav.launch.py      # 別の端末で。アームなら plan.launch.py
 ros2 launch smabo_ros odom.launch.py             # odom 単体
 ros2 launch smabo_ros camera.launch.py           # カメラ（/camera/image_raw）だけ
@@ -310,7 +310,7 @@ node.create_subscription(SpeechAudio, "/speech/audio", heard, 10)
 
 | `odom_source` | smabo-app の設定（オドメトリ） | `odom_node` がすること |
 |---|---|---|
-| `app`（既定） | 「オドメトリを計算する」オン、外部に送信するデータ「オドメトリ (/odom)」オン | `hub_bridge` が `/server/odom` として入れた smabo-app の `/odom` の時刻を、ROS の時刻に付け直して `/odom` と TF を出す |
+| `app`（既定） | 「オドメトリを計算する」オン、外部に送信するデータ「オドメトリ (/odom)」オン | `server_bridge` が `/server/odom` として入れた smabo-app の `/odom` の時刻を、ROS の時刻に付け直して `/odom` と TF を出す |
 | `ros` | 外部に送信するデータ「車輪の速さ (/wheel_vels)」オン（「オドメトリを計算する」はオフでもよい） | `/wheel_vels` を自分で積分して `/odom` と TF を出す。車輪の間隔・共分散・frame 名は移動ロボットの情報（`/mobile_robot_info`）から読む |
 
 どちらでも、`/odom` と `odom → base_link` の TF の時刻は ROS の時刻です（Nav2・SLAM・AMCL は ROS の時刻で TF とデータを突き合わせるため）。
@@ -338,7 +338,7 @@ smabo-app 自身のツール（`say`・`move`・`move_arm` など）は、[smabo
 
 - 動かすツールは、smabo-web の「LLM・MCP に許可すること」で「ロボットを動かす」をオンにしている間だけ呼ばれます
 - 「止まって」と言う、ブラウザから操作する、smabo-app との接続が切れる、のどれでも Nav2・MoveIt2 の動きを取り消します
-- 自分のノードのツールは、`/tools/list`（`smabo_interfaces/ToolList`。付けた `id` は、結果の `/tools/status` にも付く）に送ると足せます。`hub_bridge` が `llm_tools` の分と合わせて smabo-app に送り、つなぎ直したときも送り直します。`/tools/call` を受けて `/tools/result` に返し、`/tools/cancel` が来たら止めてください
+- 自分のノードのツールは、`/tools/list`（`smabo_interfaces/ToolList`。付けた `id` は、結果の `/tools/status` にも付く）に送ると足せます。`server_bridge` が `llm_tools` の分と合わせて smabo-app に送り、つなぎ直したときも送り直します。`/tools/call` を受けて `/tools/result` に返し、`/tools/cancel` が来たら止めてください
 
 ## ロボットのモデルとコンテナ
 
@@ -361,7 +361,7 @@ arm: null           # アームなし。あり: {model: smabo_arm}
 
 | コンテナ | 起動するもの | 機能が動くとき |
 |---|---|---|
-| core | `bringup.launch.py`: hub_bridge・rosbridge・odom・robot_state_publisher・camera・ui_server・robot_manager | いつも |
+| core | `bringup.launch.py`: server_bridge・rosbridge・odom・robot_state_publisher・camera・ui_server・robot_manager | いつも |
 | nav | `stack_runner` → `nav.launch.py`: Nav2（`navigation_launch.py`）＋ `nav_manager` | 「Nav2 を開始」から「Nav2 を停止」まで。モデルに `mount: dg01d_e`（エンコーダ付きの台車と LiDAR）が要る |
 | plan | `stack_runner` → `plan.launch.py`: MoveIt2 `move_group` ＋ `servo_trajectory_bridge` | 「MoveIt を開始」から「MoveIt を停止」まで。モデルに `arm` が要る |
 
@@ -371,7 +371,7 @@ robot_state_publisher の URDF は、動いている機能のモデルを合わ�
 両方動いていても計画できます。台車とアームを両方持つモデル（モバイルマニピュレータ）を作ったときは、両方の機能でそのモデルを
 選べば、1 つのモデルで両方が動きます。機能が動いている間にモデルを変えると、その機能は新しいモデルで起動し直します。
 
-**ロボットの速さ・大きさ・関節の範囲**は、smabo-web の「設定」タブ（ESP32 の設定）に書いた値を使うので、smabo-ros に書き直す必要はありません。
+**ロボットの速さ・大きさ・関節の範囲**は、smabo-web の「設定」タブ（マイコンの設定）に書いた値を使うので、smabo-ros に書き直す必要はありません。
 smabo-app が `/mobile_robot_info`・`/joint_info` で知らせる値を、機能を開始するときに取り込みます（`smabo_ros/robot_limits.py`）。
 
 | 使う所 | 取り込むもの |
@@ -418,7 +418,7 @@ zip の中のファイルは、置き場所によらず、名前と中身で探�
 | 機能 | 必要なファイル | 確かめること |
 |---|---|---|
 | 動作計画 | ロボット全体の URDF（`.urdf`。なければ他から include されていない `.xacro`。引数なしで展開できるもの）、SRDF（`.srdf`）、`kinematics.yaml`、`joint_limits.yaml`、`moveit_controllers.yaml`、任意で `ompl_planning.yaml`（なければ smabo のもの） | SRDF のグループの joint・link が URDF にあるか、`kinematics.yaml` のグループが SRDF にあるか、コントローラーが `FollowJointTrajectory`（専用のドライバーなら `GripperCommand` も可）で、関節が URDF の動く関節か |
-| ナビゲーション | ロボット全体の URDF、Nav2 のパラメーター（`nav2_params.yaml`）、SLAM の設定（Cartographer の `.lua` か slam_toolbox の `.yaml`。両方あれば Cartographer） | URDF に `base_link` があるか（smabo のオドメトリが `odom → base_link` を出すため）。`laser` がない（ESP32 の LiDAR は `/scan` を `laser` で送る）、Nav2・SLAM のフレームが URDF にない、などは警告 |
+| ナビゲーション | ロボット全体の URDF、Nav2 のパラメーター（`nav2_params.yaml`）、SLAM の設定（Cartographer の `.lua` か slam_toolbox の `.yaml`。両方あれば Cartographer） | URDF に `base_link` があるか（smabo のオドメトリが `odom → base_link` を出すため）。`laser` がない（マイコンの LiDAR は `/scan` を `laser` で送る）、Nav2・SLAM のフレームが URDF にない、などは警告 |
 
 - どちらも、URDF が使うメッシュ（`.stl`・`.dae`・`.obj`）が zip に入っているかを確かめます。`package://<パッケージ>/<パス>` は zip の中から探します。
   MoveIt Setup Assistant が作ったパッケージと、URDF のパッケージを一緒に zip にすれば、そのまま使えます。
@@ -426,8 +426,8 @@ zip の中のファイルは、置き場所によらず、名前と中身で探�
 - 保存先は、smabo-ros を動かしている PC の `~/smabo-robot` です（`<名前>/` にファイル、`<名前>.yaml` にモデル）。なければ自動で作ります。
   Docker では `docker-compose.yml` がこのフォルダをマウントします（地図の `~/smabo-maps` と同じ）。
 - アップロードのときに、動かすもの（動作計画は「アームを動かすもの」、ナビゲーションは「台車を動かすもの」）を選びます。
-- 「ESP32 のサーボ」では、コントローラーごとに `servo_trajectory_bridge` が `FollowJointTrajectory` のアクションを受け、`/joint_trajectory` に出します。
-  実機で動かすには、関節の名前を ESP32 の設定の `servos.joints` に同じ名前で入れます。名前がない・角度の範囲が URDF と違うときは、
+- 「マイコンのサーボ」では、コントローラーごとに `servo_trajectory_bridge` が `FollowJointTrajectory` のアクションを受け、`/joint_trajectory` に出します。
+  実機で動かすには、関節の名前をマイコンの設定の `servos.joints` に同じ名前で入れます。名前がない・角度の範囲が URDF と違うときは、
   動作計画タブに警告が出ます（計画は止めません）。
 - 「アーム専用の ROS 2 ドライバー」では、`servo_trajectory_bridge` を起動しません（`SMABO_PLAN_SIM=true` のときだけ、代わりに起動します）。ドライバーは、同じ ROS 2 の
   ネットワーク（同じ `ROS_DOMAIN_ID`）で自分で起動します。ドライバーに要るのは次の 2 つです（ros2_control の `joint_trajectory_controller` と
@@ -439,9 +439,9 @@ zip の中のファイルは、置き場所によらず、名前と中身で探�
 - 「台車専用の ROS 2 ドライバー」でも、ドライバーは自分で起動します。ドライバーに要るのは次の 2 つです。
   - 速さの指令を `/robot/cmd_vel` で受ける（`/cmd_vel` ではありません。例: `ros2 run <パッケージ> <ノード> --ros-args -r cmd_vel:=robot/cmd_vel`）
   - `/odom` と、その TF（`odom → base_link`）を出す。`/scan` とその frame も、自分で出します
-- 専用のドライバーの台車・アームは、smabo-web・LLM のツール（`move`・`turn`・`move_servo`・`move_arm`・`set_gripper`）からも、ESP32 のロボットと同じように動かせます（モデルをその機能で使うように選び、ドライバーが動いていれば、Nav2・MoveIt は止まっていてもかまいません）。
-  `hub_bridge` が、ドライバーを smabo-app に「機器」としてつなぎます（smabo-protocol の README「ロボットの機器になる方法」）。ESP32 の台車と、専用のドライバーのアームを一緒に使うこともできます。
-  - Nav2 の `/cmd_vel` は、`hub_bridge` がそのまま `/robot/cmd_vel` に出します（smabo-app にも送ります）。手動の操作とは優先順位がないので、ナビゲーション中は手動で動かさないでください
+- 専用のドライバーの台車・アームは、smabo-web・LLM のツール（`move`・`turn`・`move_servo`・`move_arm`・`set_gripper`）からも、マイコンのロボットと同じように動かせます（モデルをその機能で使うように選び、ドライバーが動いていれば、Nav2・MoveIt は止まっていてもかまいません）。
+  `server_bridge` が、ドライバーを smabo-app に「機器」としてつなぎます（smabo-protocol の README「ロボットの機器になる方法」）。マイコンの台車と、専用のドライバーのアームを一緒に使うこともできます。
+  - Nav2 の `/cmd_vel` は、`server_bridge` がそのまま `/robot/cmd_vel` に出します（smabo-app にも送ります）。手動の操作とは優先順位がないので、ナビゲーション中は手動で動かさないでください
   - 台車: 速さは `nav2_params.yaml` の上限に収めます。指令が 0.5 秒とぎれるか、smabo-app との通信が切れたら止めます
   - `move_arm`・`set_gripper` に使うアームの形は、URDF と SRDF（`end_effector` と、グリッパーの `open`・`close` の `group_state`）から作って smabo-app に知らせます
   - アーム: 範囲は URDF に収め、速さは URDF の上限と 60°/s（直動は 0.05 m/s）の遅いほうにします。通信が切れたら、動きを取り消します。MoveIt の計画は、smabo-app を通らず、ドライバーに直接届きます
@@ -536,18 +536,29 @@ ros2 topic echo /joint_trajectory            # Motion Plan の Execute で出力
 open http://localhost:9091/                     # smabo-ros の操作画面（Navigation / Motion Plan）
 ```
 
+## 書き方と型の検査
+
+CI と同じ検査を、手元でもかけられます。
+
+```bash
+pip install ruff mypy types-PyYAML websockets
+ruff check .                                                   # 書き方（決まりは ruff.toml）
+mypy smabo_ros/smabo_ros smabo_ros_bridge/smabo_ros_bridge     # 型（設定は mypy.ini）
+(cd web && npm run lint)                                       # 操作画面の ESLint
+```
+
 ## 設計メモ
 
-- オドメトリは、既定では smabo-app（`packages/smabo_hub/lib/src/odometry.dart`）が計算し、smabo-ros は時刻を付け直すだけです。`odom_source:=ros` のときだけ `smabo_ros/odometry_core.py` で計算します（同じ計算。smabo-protocol の `odometry_cases.json` で確かめる）。
-- トピックの表は **`smabo_ros_bridge.protocol_gen`**（smabo-protocol が生成）に集約。`hub_bridge` はそのままの名前で ROS 2 に出し入れする。
+- オドメトリは、既定では smabo-app（`packages/smabo_server/lib/src/odometry.dart`）が計算し、smabo-ros は時刻を付け直すだけです。`odom_source:=ros` のときだけ `smabo_ros/odometry_core.py` で計算します（同じ計算。smabo-protocol の `odometry_cases.json` で確かめる）。
+- トピックの表は **`smabo_ros_bridge.protocol_gen`**（smabo-protocol が生成）に集約。`server_bridge` はそのままの名前で ROS 2 に出し入れする。
 - `servo_trajectory_bridge` は MoveIt の `FollowJointTrajectory`（arm・gripper の 2 アクション）を
-  `/joint_trajectory`（`trajectory_msgs/JointTrajectory`）へ転送するだけ。時間追従は ESP32 側が行う。
+  `/joint_trajectory`（`trajectory_msgs/JointTrajectory`）へ転送するだけ。時間追従はマイコン側が行う。
   `simulate:=true` のときのみ `/joint_states` を疑似配信。
-- ロボットモデル（`smabo_description`）は smabo-esp32 の関節名・角度範囲・車輪ジオメトリに整合
+- ロボットモデル（`smabo_description`）は smabo-mcu の関節名・角度範囲・車輪ジオメトリに整合
   （`arm_joint_1..4`・`head_pan`・`left/right_hand`、`wheel_separation=0.13`）。
-- ESP32 側（smabo-esp32）は smabo-app のサーバーにつなぎます（`hub_url` を空にした構成では、ESP32 の
+- マイコン側（smabo-mcu）は smabo-app のサーバーにつなぎます（`server_url` を空にした構成では、マイコンの
   `server.host` を PC にすると rosbridge につながります）。接続時に送信トピックを advertise・受信トピックを subscribe します。`/scan` は LD06 を UART 直結し
-  `modes.lidar` で配信（`lidar_ld06.py`）。詳細は smabo-esp32 の README を参照。
+  `modes.lidar` で配信（`lidar_ld06.py`）。詳細は smabo-mcu の README を参照。
 - コンテナ内の DDS（Fast DDS）は **UDP のみ**で、共有メモリ（SHM）トランスポートは使いません
   （`docker/fastdds_udp.xml` を `FASTRTPS_DEFAULT_PROFILES_FILE` で全ノードに適用）。SHM のままだと、
   Nav2・MoveIt の開始・停止を繰り返したあとに、ノードが `publish()` の中で止まったままになることがありました

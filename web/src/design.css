@@ -252,7 +252,7 @@ header input[type="text"] { background: color-mix(in srgb, var(--bg3) 80%, trans
 
 /* a pane showing a single section: the pane already frames it */
 
-/* protocol mismatch (server / app / ESP32 speak another protocol number) */
+/* protocol mismatch (server / app / smabo-mcu speak another protocol number) */
 
 /* ---------- spacing: label / control rhythm inside tabs ----------
    One vertical rhythm for settings: 12px between fields, 6px between a label
