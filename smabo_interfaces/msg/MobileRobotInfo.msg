@@ -5,6 +5,7 @@ bool enabled                                # it takes /cmd_vel now
 bool measured                               # how far it really moved is measured (/wheel_vels or its own /odom)
 float64 max_linear                          # m/s
 float64 max_angular                         # rad/s
+float64 max_lateral                         # m/s sideways (linear.y of /cmd_vel); 0: it cannot move sideways and ignores linear.y
 float64 wheel_separation                    # for a left and a right wheel
 float64 wheel_radius
 string odom_frame                           # the frames of the /odom made from /wheel_vels

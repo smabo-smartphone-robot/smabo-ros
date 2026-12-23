@@ -7,3 +7,4 @@ string gripper_joint              # empty: no gripper
 float64 gripper_open              # that joint's position
 float64 gripper_closed
 smabo_interfaces/Box[] keep_out   # where the arm must not go
+float64[3] approach               # which way the fingers point, in the tip's frame (all 0: along the last step)
