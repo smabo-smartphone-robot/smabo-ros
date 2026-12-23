@@ -38,13 +38,13 @@ SERVER_ONLY = frozenset({"/server/info"})
 
 # Made by the server and put into ROS under another name. /odom: smabo-app's
 # odometry; odom_node re-stamps it in ROS time as /odom and publishes the
-# odom -> base_link tf (or, with odom_source:=ros, integrates /wheel_vels itself).
+# odom -> base_link tf (or, with odom_source:=ros, integrates the wheels' /joint_states itself).
 SERVER_TOPICS = {"/odom": "/server/odom"}
 
 # Commands to the robot and the phone, read from the server: into ROS under
 # OBSERVED_PREFIX + the topic, to be seen only.
-READ_COMMANDS = frozenset({"/cmd_vel", "/joint_trajectory", "/speech/say", "/robot_face/expression",
-                           "/robot_face/look_at"})
+READ_COMMANDS = frozenset({"/cmd_vel", "/joint_trajectory", "/joint_command", "/speech/say",
+                           "/robot_face/expression", "/robot_face/look_at"})
 OBSERVED_PREFIX = "/observed"
 
 # Sent once and on change: kept in ROS for nodes that start later (latched).
@@ -126,7 +126,8 @@ class EchoGuard:
     /speech_to_text goes both ways: the phone's text comes into ROS, and a
     ROS node may publish its own text there for smabo-web. Without this, the
     bridge would hear the phone's text it just put into ROS and send it back
-    to the server, and smabo-web would show it twice.
+    to the server, and smabo-web would show it twice. /emergency_stop too:
+    a ROS node may stop the robot, and sees who else did.
     """
 
     def __init__(self, both_ways: set[str], clock=time.monotonic) -> None:

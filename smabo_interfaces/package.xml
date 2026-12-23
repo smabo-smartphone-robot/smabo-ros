@@ -3,7 +3,7 @@
 <package format="3">
   <name>smabo_interfaces</name>
   <version>0.2.0</version>
-  <description>Custom messages, services and actions for smabo (raw wheel velocities, robot-model files, settings, commands with a result, etc.).</description>
+  <description>Custom messages, services and actions for smabo (robot-model files, settings, commands with a result, cameras, sensor values, etc.).</description>
   <maintainer email="daigaku.robot@gmail.com">smabo</maintainer>
   <license>MIT</license>
 

@@ -2,3 +2,4 @@
 # Take one photo (/camera/snapshot). Answered on /camera/snapshot/result.
 
 string id
+string camera  # which camera, a name in /cameras (empty: the phone's)

@@ -2,12 +2,15 @@
 # How the robot drives (/mobile_robot_info). m, rad, s; 0 or empty: not known.
 
 bool enabled                                # it takes /cmd_vel now
-bool measured                               # how far it really moved is measured (/wheel_vels or its own /odom)
+bool measured                               # how far it really moved is measured (its own /odom)
 float64 max_linear                          # m/s
 float64 max_angular                         # rad/s
+float64 max_lateral                         # m/s sideways (linear.y of /cmd_vel); 0: it cannot move sideways and ignores linear.y
+float64 min_turning_radius                  # m; 0: it turns on the spot (a car-like base cannot)
 float64 wheel_separation                    # for a left and a right wheel
 float64 wheel_radius
-string odom_frame                           # the frames of the /odom made from /wheel_vels
+string[] wheel_joints                       # its wheels in /joint_states (rad, rad/s), in the order of the drive; for two wheels, left then right
+string odom_frame                           # the frames of its /odom
 string base_frame
 smabo_interfaces/OdomCovariance covariance
 float64 front                               # from base_link to the robot's edge on each side; all four or none

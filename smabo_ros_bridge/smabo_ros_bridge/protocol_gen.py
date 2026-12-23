@@ -4,7 +4,7 @@ The protocol tables for smabo-ros (smabo_ros_bridge): what each program sends to
 the server ("ros": the bridge itself).
 """
 
-PROTOCOL_VERSION = 7
+PROTOCOL_VERSION = 8
 
 PUBLISH: dict[str, dict[str, str]] = {
     "web": {
@@ -19,6 +19,8 @@ PUBLISH: dict[str, dict[str, str]] = {
         "/webrtc/preview/answer":        "smabo_interfaces/msg/SessionDescription",
         "/webrtc/preview/ice_candidate": "smabo_interfaces/msg/IceCandidate",
         "/hello":                        "smabo_interfaces/msg/Hello",
+        "/emergency_stop":               "std_msgs/msg/Bool",
+        "/joint_command":                "sensor_msgs/msg/JointState",
     },
     "app": {
         "/imu/data":                     "sensor_msgs/msg/Imu",
@@ -38,18 +40,23 @@ PUBLISH: dict[str, dict[str, str]] = {
         "/speech/say/result":            "smabo_interfaces/msg/CommandResult",
         "/robot_face/expression/result": "smabo_interfaces/msg/CommandResult",
         "/camera/snapshot/result":       "smabo_interfaces/msg/CameraSnapshotResult",
+        "/cameras":                      "smabo_interfaces/msg/Cameras",
+        "/battery_state":                "sensor_msgs/msg/BatteryState",
     },
     "mcu": {
         "/config":            "std_msgs/msg/String",
         "/joint_info":        "smabo_interfaces/msg/JointInfo",
         "/mobile_robot_info": "smabo_interfaces/msg/MobileRobotInfo",
         "/sensor_info":       "smabo_interfaces/msg/SensorInfo",
-        "/wheel_vels":        "smabo_interfaces/msg/WheelVels",
+        "/odom":              "nav_msgs/msg/Odometry",
         "/joint_states":      "sensor_msgs/msg/JointState",
         "/scan":              "sensor_msgs/msg/LaserScan",
         "/range":             "sensor_msgs/msg/Range",
         "/pong":              "std_msgs/msg/String",
         "/hello":             "smabo_interfaces/msg/Hello",
+        "/sensor_values":     "smabo_interfaces/msg/SensorValues",
+        "/battery_state":     "sensor_msgs/msg/BatteryState",
+        "/diagnostics":       "diagnostic_msgs/msg/DiagnosticArray",
     },
     "ros": {
         "/cmd_vel":               "geometry_msgs/msg/Twist",
@@ -63,13 +70,15 @@ PUBLISH: dict[str, dict[str, str]] = {
         "/tools/list":            "smabo_interfaces/msg/ToolList",
         "/tools/result":          "smabo_interfaces/msg/ToolResult",
         "/llm/prompt":            "smabo_interfaces/msg/LlmPrompt",
+        "/emergency_stop":        "std_msgs/msg/Bool",
+        "/joint_command":         "sensor_msgs/msg/JointState",
     },
 }
 
 SUBSCRIBE: dict[str, dict[str, str]] = {
     "web": {
         "/odom":                         "nav_msgs/msg/Odometry",
-        "/wheel_vels":                   "smabo_interfaces/msg/WheelVels",
+        "/joint_states":                 "sensor_msgs/msg/JointState",
         "/scan":                         "sensor_msgs/msg/LaserScan",
         "/range":                        "sensor_msgs/msg/Range",
         "/pong":                         "std_msgs/msg/String",
@@ -89,6 +98,11 @@ SUBSCRIBE: dict[str, dict[str, str]] = {
         "/server/info":                  "smabo_interfaces/msg/ServerInfo",
         "/server/clients":               "smabo_interfaces/msg/ServerClients",
         "/llm/response":                 "smabo_interfaces/msg/LlmResponse",
+        "/cameras":                      "smabo_interfaces/msg/Cameras",
+        "/sensor_values":                "smabo_interfaces/msg/SensorValues",
+        "/battery_state":                "sensor_msgs/msg/BatteryState",
+        "/diagnostics":                  "diagnostic_msgs/msg/DiagnosticArray",
+        "/emergency_stop":               "std_msgs/msg/Bool",
     },
     "app": {
         "/robot_face/expression":        "smabo_interfaces/msg/ExpressionCommand",
@@ -110,6 +124,8 @@ SUBSCRIBE: dict[str, dict[str, str]] = {
         "/joint_trajectory": "trajectory_msgs/msg/JointTrajectory",
         "/ping":             "std_msgs/msg/String",
         "/server/info":      "smabo_interfaces/msg/ServerInfo",
+        "/emergency_stop":   "std_msgs/msg/Bool",
+        "/joint_command":    "sensor_msgs/msg/JointState",
     },
     "ros": {
         "/cmd_vel":                      "geometry_msgs/msg/Twist",
@@ -118,7 +134,6 @@ SUBSCRIBE: dict[str, dict[str, str]] = {
         "/robot_face/look_at":           "geometry_msgs/msg/PoseStamped",
         "/speech/say":                   "smabo_interfaces/msg/SayCommand",
         "/odom":                         "nav_msgs/msg/Odometry",
-        "/wheel_vels":                   "smabo_interfaces/msg/WheelVels",
         "/joint_states":                 "sensor_msgs/msg/JointState",
         "/joint_info":                   "smabo_interfaces/msg/JointInfo",
         "/mobile_robot_info":            "smabo_interfaces/msg/MobileRobotInfo",
@@ -143,12 +158,18 @@ SUBSCRIBE: dict[str, dict[str, str]] = {
         "/tools/cancel":                 "smabo_interfaces/msg/ToolCancel",
         "/tools/status":                 "smabo_interfaces/msg/ToolListStatus",
         "/llm/response":                 "smabo_interfaces/msg/LlmResponse",
+        "/cameras":                      "smabo_interfaces/msg/Cameras",
+        "/sensor_values":                "smabo_interfaces/msg/SensorValues",
+        "/battery_state":                "sensor_msgs/msg/BatteryState",
+        "/diagnostics":                  "diagnostic_msgs/msg/DiagnosticArray",
+        "/emergency_stop":               "std_msgs/msg/Bool",
+        "/joint_command":                "sensor_msgs/msg/JointState",
     },
 }
 
-ROBOT_INFO: frozenset[str] = frozenset({"/joint_info", "/mobile_robot_info", "/sensor_info"})
-ROBOT_DATA: frozenset[str] = frozenset({"/wheel_vels", "/odom", "/joint_states", "/scan", "/range"})
-FROM_SERVER: frozenset[str] = frozenset({"/odom", "/joint_info", "/mobile_robot_info", "/sensor_info", "/server/info", "/server/clients", "/speech_to_text", "/tools/call", "/tools/cancel", "/camera/snapshot", "/tools/status", "/llm/response"})
+ROBOT_INFO: frozenset[str] = frozenset({"/joint_info", "/mobile_robot_info", "/sensor_info", "/cameras"})
+ROBOT_DATA: frozenset[str] = frozenset({"/odom", "/joint_states", "/scan", "/range"})
+FROM_SERVER: frozenset[str] = frozenset({"/joint_info", "/mobile_robot_info", "/sensor_info", "/server/info", "/server/clients", "/speech_to_text", "/tools/call", "/tools/cancel", "/camera/snapshot", "/tools/status", "/llm/response", "/cameras", "/emergency_stop"})
 
 # Commands with a result: name -> goal and result topics, goal arguments
 COMMANDS: dict[str, dict] = {

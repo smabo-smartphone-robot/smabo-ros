@@ -4,7 +4,7 @@ Like Kachaka's ROS 2 bridge on a PC: the robot stays usable on its own (the
 phone is the server), and this node joins it as one more client to bring the
 robot into ROS 2 for Nav2 and MoveIt 2.
 
-  server  --(/scan, /wheel_vels, /joint_states, /imu/data, /speech/audio, /webrtc/offer ...)-->
+  server  --(/scan, /joint_states, /imu/data, /speech/audio, /webrtc/offer ...)-->
        ROS under the same names (the devices' stamps moved onto ROS time, clock_sync.py)
   ROS  --(/cmd_vel, /joint_trajectory, /robot_face/look_at, /speech/say, /webrtc/answer ...)-->
        server under the same names

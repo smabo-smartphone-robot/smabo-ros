@@ -2,7 +2,8 @@
 # A joint of the robot. rad (prismatic: m), as in /joint_trajectory and /joint_states.
 
 string name
-string type          # revolute | prismatic (empty: revolute)
+string type          # revolute | prismatic | continuous (turns round and round, no min and max) (empty: revolute)
+string command       # position: /joint_trajectory | velocity: /joint_command (empty: position)
 float64 min
 float64 max
 bool has_home

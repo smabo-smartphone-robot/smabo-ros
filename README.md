@@ -46,7 +46,7 @@ smabo-ros は、smabo-app のサーバーにつなぐ機能拡張の実装例の
 |-----------|------------|------|
 | `smabo_interfaces` | ament_cmake | カスタムメッセージ（smabo-app とやり取りする型は smabo-protocol の `gen.py` が生成。`/robot/state`・`/nav/state` などは smabo-ros のもの）、サービス（`GetFile.srv` = URDF / SRDF / メッシュの取得、`SaveMap.srv` など）、アクション（`Say`・`SetExpression`） |
 | `smabo_ros_bridge` | ament_python | `server_bridge`（smabo-app のサーバー ⇄ ROS 2。下記「smabo-app とのつなぎ方」）。トピックの表 `protocol_gen.py`（smabo-protocol の `gen.py` が生成） |
-| `smabo_ros`  | ament_python | `odom_node`（smabo-app の `/odom` を ROS の時刻に直して `/odom`+tf。`odom_source:=ros` では `/wheel_vels` から自分で計算）、`servo_trajectory_bridge`（MoveIt の FollowJointTrajectory→`/joint_trajectory`。`/joint_states` を見て、目標に着いたら成功、着かなければ失敗を返す）、`webrtc_camera_node`（smabo-app の WebRTC 映像を終端し `sensor_msgs/Image`＝`/camera/image_raw` を publish）、`robot_model_server`（URDF / SRDF / メッシュを `/smabo/get_file` で rosbridge クライアントへ提供）、`llm_tools`（Nav2 と MoveIt2 を smabo-app の LLM のツールにする） |
+| `smabo_ros`  | ament_python | `odom_node`（サーバーが配る `/odom` を ROS の時刻に直して `/odom`+tf。`odom_source:=ros` では車輪の `/joint_states` から自分で計算）、`servo_trajectory_bridge`（MoveIt の FollowJointTrajectory→`/joint_trajectory`。`/joint_states` を見て、目標に着いたら成功、着かなければ失敗を返す）、`webrtc_camera_node`（smabo-app の WebRTC 映像を終端し `sensor_msgs/Image`＝`/camera/image_raw` を publish）、`robot_model_server`（URDF / SRDF / メッシュを `/smabo/get_file` で rosbridge クライアントへ提供）、`llm_tools`（Nav2 と MoveIt2 を smabo-app の LLM のツールにする） |
 | `smabo_description` | ament_cmake | URDF/xacro ロボットモデル。smabo-hardware の STEP から生成したメッシュ（`scripts/split_smabo_meshes.py`）。共通の `base_link` に arm / hand / breadboard / tt_motor / neck を xacro 引数で取り付け。ロボットの構成（`robots/*.yaml`） |
 | `smabo_moveit_config` | ament_cmake | MoveIt2 設定（SRDF は xacro。`arm` グループ＝`arm_joint_1..3`（位置のみの IK）、`gripper`＝`arm_joint_4`、`head`＝`head_pan`（`mount:=neck` 時）） |
 | `smabo_navigation` | ament_cmake | Nav2 設定（costmap は `/scan`、AMCL/SLAM、プレースホルダ地図）。`nav_manager`（SLAM↔AMCL 切替・地図保存）は `smabo_ros` |
@@ -66,7 +66,7 @@ flowchart TB
   subgraph ros["🤖 smabo-ros（PC・ROS 2）"]
     subgraph core["core コンテナ（いつも）"]
       hb["server_bridge<br/>smabo_ros_bridge"]
-      odom["odom_node<br/>smabo-app の /odom → ROS の時刻 (+tf)<br/>odom_source:=ros: /wheel_vels から計算"]
+      odom["odom_node<br/>サーバーが配る /odom → ROS の時刻 (+tf)<br/>odom_source:=ros: 車輪の /joint_states から計算"]
       cam["webrtc_camera_node<br/>→ /camera/image_raw"]
       sm["robot_manager<br/>nav・plan の開始・停止<br/>/robot/state"]
       rb["rosbridge_suite :9090"]
@@ -86,7 +86,7 @@ flowchart TB
   class ros here
 ```
 
-- ロボットのトピック（`/scan`・`/wheel_vels`・`/joint_states`・`/imu/data` など）は、smabo-app から
+- ロボットのトピック（`/scan`・`/joint_states`・`/imu/data` など）は、smabo-app から
   `server_bridge` を通って ROS 2 に入ります。ROS 2 が出す `/cmd_vel`・`/joint_trajectory` などは、
   `server_bridge` が smabo-app へ送り、smabo-app がマイコンなどへ届けます。
 - ナビゲーションと動作計画の操作は、smabo-ros が自分で配る画面（`http://<PC>:9091/`、`web/`）で行います。
@@ -115,10 +115,9 @@ smabo-ros の操作画面も、rosbridge にそのままの名前で送ります
 
 | トピック | 送るもの | 処理 |
 |---|---|---|
-| `/wheel_vels` | マイコン | 車輪の速さ。`odom_source:=ros` のとき `odom_node` が積分 → `/odom` |
-| `/server/odom` | smabo-app | smabo-app が計算した `/odom`。`odom_node` が ROS の時刻に直して `/odom` と TF を出します |
+| `/server/odom` | smabo-mcu | サーバーが配る `/odom`（smabo-mcu が積分したもの）。`odom_node` が ROS の時刻に直して `/odom` と TF を出します |
 | `/scan` | マイコン | Nav2 costmap・SLAM の入力（LD06 はマイコン直結）。時刻を ROS の時刻に直す |
-| `/joint_states` | マイコン | RSP / MoveIt の現在状態。時刻を ROS の時刻に直す |
+| `/joint_states` | マイコン | RSP / MoveIt の現在状態（サーボと車輪）。`odom_source:=ros` のとき `odom_node` が車輪の角度を積分 → `/odom`。時刻を ROS の時刻に直す |
 | `/joint_info` | smabo-app | 関節の一覧（名前・範囲・有効かなど）。`robot_manager` が、取り込んだアームの関節と合っているかを見る。latched |
 | `/mobile_robot_info` | smabo-app | 移動ロボットの情報（走れるか・速さの上限・車輪の間隔など）。`odom_source:=ros` のとき `odom_node` が読む。latched |
 | `/imu/data` | smabo-app | スマホの IMU（100 Hz）。時刻を ROS の時刻に直す |
@@ -132,7 +131,7 @@ smabo-ros の操作画面も、rosbridge にそのままの名前で送ります
 
 | 向き | トピック |
 |---|---|
-| smabo-app → ROS 2 | `/scan`・`/wheel_vels`・`/joint_states`・`/config`（マイコン）、`/joint_info`・`/mobile_robot_info`・`/imu/data`・`/gps/fix`・`/webrtc/offer`・`/webrtc/ice_candidate`（smabo-app）。smabo-app の設定「外部に送信するデータ」で選んだもの: `/speech_to_text`（認識した文字）または `/speech/audio`（音声データ）、`/vision/detections`・`/vision/markers`（画像処理の結果） |
+| smabo-app → ROS 2 | `/scan`・`/joint_states`・`/config`（マイコン）、`/joint_info`・`/mobile_robot_info`・`/imu/data`・`/gps/fix`・`/webrtc/offer`・`/webrtc/ice_candidate`（smabo-app）。smabo-app の設定「外部に送信するデータ」で選んだもの: `/speech_to_text`（認識した文字）または `/speech/audio`（音声データ）、`/vision/detections`・`/vision/markers`（画像処理の結果） |
 | ROS 2 → smabo-app | `/cmd_vel`・`/joint_trajectory`・`/robot_face/expression`・`/robot_face/look_at`・`/speech/say`・`/speech_to_text`・`/webrtc/answer` |
 | アクション | `/smabo/say`（`smabo_interfaces/action/Say`）・`/smabo/set_expression`（`SetExpression`）。スマホが話し終えた・表情を変えたなどの結果が返ります |
 | サービス | `/smabo/mcu/get_config`・`/smabo/mcu/set_config`・`/smabo/mcu/set_mode`・`/smabo/phone/get_config`・`/smabo/phone/set_config`（設定。smabo-app の `/devices/…` を通ります） |
@@ -205,7 +204,7 @@ tools/announce_mdns.sh
 | 引数 | 既定 | 説明 |
 |---|---|---|
 | `robot` | `$SMABO_ROBOT` → `base` | 起動したときのロボットのモデル（下記「ロボットのモデルとコンテナ」）。このモデルにある機能は、起動してすぐ動きます |
-| `odom_source` | `app` | 車輪のオドメトリをどこで計算するか。`app`（smabo-app の `/odom` を使う）／ `ros`（`/wheel_vels` から smabo-ros で計算する。上の「オドメトリ」を参照） |
+| `odom_source` | `app` | 車輪のオドメトリをどこで計算するか。`app`（サーバーが配る `/odom` を使う）／ `ros`（車輪の `/joint_states` から smabo-ros で計算する。上の「オドメトリ」を参照） |
 | `server_url` | `$SMABO_SERVER_URL` →（空） | smabo-app のサーバー（`ws://<スマホ>:9090`）。空なら `server_bridge` を起動しません |
 | `use_camera` / `use_rosbridge` | `true` | `webrtc_camera_node`・rosbridge の起動可否 |
 | `rosbridge_port` | `9090` | rosbridge のポート |
@@ -305,21 +304,20 @@ node.create_subscription(SpeechAudio, "/speech/audio", heard, 10)
 `/camera/camera_info` は、はじめは校正なし（`k` がすべて 0）です。[camera_calibration](https://docs.ros.org/en/jazzy/p/camera_calibration/) で校正して「COMMIT」を押すと
 `~/smabo-robot/camera_info/phone.yaml` に保存し、次からも使います（画像の大きさが校正したときと違うときは、校正なしに戻します）。
 
-オドメトリ（車輪の速さから位置と向きを出す計算）は、画像処理や音声認識と同じく、smabo-app で計算した結果を使うか、
-元のデータ（車輪の速さ）を受け取って smabo-ros で計算するかを選べます（`bringup.launch.py` の `odom_source`）。
+オドメトリ（車輪の回転から位置と向きを出す計算）は、サーバーが配る `/odom`（smabo-mcu が積分したもの）を使うか、
+元のデータ（`/joint_states` の車輪の角度）を受け取って smabo-ros で計算するかを選べます（`bringup.launch.py` の `odom_source`）。
 
 | `odom_source` | smabo-app の設定（オドメトリ） | `odom_node` がすること |
 |---|---|---|
-| `app`（既定） | 「オドメトリを計算する」オン、外部に送信するデータ「オドメトリ (/odom)」オン | `server_bridge` が `/server/odom` として入れた smabo-app の `/odom` の時刻を、ROS の時刻に付け直して `/odom` と TF を出す |
-| `ros` | 外部に送信するデータ「車輪の速さ (/wheel_vels)」オン（「オドメトリを計算する」はオフでもよい） | `/wheel_vels` を自分で積分して `/odom` と TF を出す。車輪の間隔・共分散・frame 名は移動ロボットの情報（`/mobile_robot_info`）から読む |
+| `app`（既定） | 外部に送信するデータ「オドメトリ (/odom)」オン | `server_bridge` が `/server/odom` として入れた `/odom` の時刻を、ROS の時刻に付け直して `/odom` と TF を出す |
+| `ros` | なし（車輪の `/joint_states` はいつも届く） | 車輪の角度の変化を自分で積分して `/odom` と TF を出す。車輪の関節の名前（`wheel_joints`）・半径・間隔・共分散・frame 名は移動ロボットの情報（`/mobile_robot_info`）から読む |
 
 どちらでも、`/odom` と `odom → base_link` の TF の時刻は ROS の時刻です（Nav2・SLAM・AMCL は ROS の時刻で TF とデータを突き合わせるため）。
-`ros` の計算（`smabo_ros/odometry_core.py`）は smabo-app の `odometry.dart` と同じで、smabo-protocol の
-`odometry_cases.json`（`smabo_ros/test/odometry_cases.json`）で両方が同じ結果になることを確かめています。
-位置を自分で計算して `/odom` を送る台車では、`app` を使います（`/wheel_vels` がないため、`ros` では計算できません）。
-smabo-app で計算しない設定にすると、smabo-web の走行画面にはオドメトリが出ません。
-パラメータは `source`（`app` / `ros`）・`publish_tf`・`input_topic`（既定 `server/odom`）・`wheel_topic`（既定 `wheel_vel`）・
-`base_topic`（既定 `base`）・`output_topic`（既定 `odom`）。
+`ros` の計算（`smabo_ros/odometry_core.py`）は smabo-mcu の `odom.py` と同じで、smabo-protocol の
+`odometry_cases.json`（`smabo_ros/test/odometry_cases.json`）で同じ結果になることを確かめています。
+左右 2 輪でない台車では、`app` を使います（`ros` の計算は左右 2 輪のものです）。
+パラメータは `source`（`app` / `ros`）・`publish_tf`・`input_topic`（既定 `server/odom`）・`joint_topic`（既定 `joint_states`）・
+`robot_topic`（既定 `mobile_robot_info`）・`output_topic`（既定 `odom`）。
 
 ## LLM のツール（MCP。Nav2・MoveIt2）
 
@@ -549,7 +547,7 @@ mypy smabo_ros/smabo_ros smabo_ros_bridge/smabo_ros_bridge     # 型（設定は
 
 ## 設計メモ
 
-- オドメトリは、既定では smabo-app（`packages/smabo_server/lib/src/odometry.dart`）が計算し、smabo-ros は時刻を付け直すだけです。`odom_source:=ros` のときだけ `smabo_ros/odometry_core.py` で計算します（同じ計算。smabo-protocol の `odometry_cases.json` で確かめる）。
+- オドメトリは、既定では smabo-mcu（`odom.py`）が計算し、smabo-ros は時刻を付け直すだけです。`odom_source:=ros` のときだけ `smabo_ros/odometry_core.py` で計算します（同じ計算。smabo-protocol の `odometry_cases.json` で確かめる）。
 - トピックの表は **`smabo_ros_bridge.protocol_gen`**（smabo-protocol が生成）に集約。`server_bridge` はそのままの名前で ROS 2 に出し入れする。
 - `servo_trajectory_bridge` は MoveIt の `FollowJointTrajectory`（arm・gripper の 2 アクション）を
   `/joint_trajectory`（`trajectory_msgs/JointTrajectory`）へ転送するだけ。時間追従はマイコン側が行う。

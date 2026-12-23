@@ -1,8 +1,8 @@
 {
  "_comment": [
-  "Odometry test cases: the same /wheel_vels samples must give the same /odom in smabo-app (packages/smabo_server, odometry.dart)",
+  "Odometry test cases: the same wheel-speed samples must give the same /odom in smabo-mcu (odom.py, which sends its own /odom)",
   "and smabo-ros (smabo_ros/odometry_core.py, odom_source:=ros). Each step is [left m/s, right m/s, dt s]; expected[i] is the",
-  "result after step i (null: the sample is skipped). Midpoint integration; theta in (-pi, pi]. gen.py copies this file into both repositories."
+  "result after step i (null: the sample is skipped). Midpoint integration; theta in (-pi, pi]. gen.py copies this file into each of them."
  ],
  "cases": [
   {

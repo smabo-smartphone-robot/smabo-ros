@@ -4,7 +4,8 @@ from smabo_ros_bridge import routing
 def test_device_topics_go_into_ros_under_their_canonical_names():
     t = routing.inbound_table()
     assert t["/scan"] == ("/scan", "sensor_msgs/msg/LaserScan")
-    assert t["/wheel_vels"] == ("/wheel_vels", "smabo_interfaces/msg/WheelVels")
+    assert t["/joint_states"] == ("/joint_states", "sensor_msgs/msg/JointState")
+    assert "/wheel_vels" not in t
     assert t["/imu/data"] == ("/imu/data", "sensor_msgs/msg/Imu")
     # raw camera signalling and audio come in too
     assert t["/webrtc/offer"][0] == "/webrtc/offer"
@@ -56,7 +57,7 @@ def test_parse_only_takes_publish_frames():
 
 
 def test_the_phones_text_does_not_come_straight_back():
-    assert routing.both_ways() == {"/speech_to_text"}
+    assert routing.both_ways() == {"/speech_to_text", "/emergency_stop"}
     now = [100.0]
     g = routing.EchoGuard(routing.both_ways(), clock=lambda: now[0])
     hi = {"id": "", "text": "こんにちは", "error": ""}
@@ -79,7 +80,8 @@ def test_commands_read_from_the_server_are_seen_in_ros_under_observed():
     assert t["/speech/say"][0] == "/observed/speech/say"
     # never the canonical names the robot obeys, so nothing obeys them twice
     out = routing.outbound_table()
-    assert not any(ros in out for ros, _ in t.values() if ros != "/speech_to_text")
+    assert t["/joint_command"] == ("/observed/joint_command", "sensor_msgs/msg/JointState")
+    assert not any(ros in out for ros, _ in t.values() if ros not in ("/speech_to_text", "/emergency_stop"))
     assert "/cmd_vel" not in routing.both_ways()
 
 
@@ -92,8 +94,8 @@ def test_llm_topics_pass_through():
     t = routing.inbound_table()
     for topic, name in (("/tools/call", "ToolCall"), ("/tools/status", "ToolListStatus"), ("/llm/response", "LlmResponse")):
         assert t[topic] == (topic, f"smabo_interfaces/msg/{name}")
-    # only recognised speech goes both ways (the echo guard handles it)
-    assert routing.both_ways() == {"/speech_to_text"}
+    # only recognised speech and the stop go both ways (the echo guard handles them)
+    assert routing.both_ways() == {"/speech_to_text", "/emergency_stop"}
 
 
 def test_nothing_in_reach_is_infinity_in_ros():
