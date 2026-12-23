@@ -1,13 +1,11 @@
-"""Differential-drive odometry: the same integration as smabo-app's server (odometry.dart).
+"""Differential-drive odometry: the same integration as smabo-mcu's (odom.py).
 
-Used by odom_node with ``odom_source:=ros`` (smabo-app's "Compute odometry" off,
-or its /odom not sent outside). Pure: ``integrate()`` returns plain pose/twist
+Used by odom_node with ``odom_source:=ros`` (the base's /odom not sent outside). Pure: ``integrate()`` returns plain pose/twist
 values and odom_node builds the ROS messages. Wheel geometry, covariance and
 frame names come from what the server tells of the robot (``/mobile_robot_info``, ``update_robot()``).
 
 Both integrators are checked against smabo-protocol's odometry_cases.json
-(test/odometry_cases.json here, packages/smabo_server/test/ in smabo-app), so
-change them together.
+(test/odometry_cases.json here, tests/ in smabo-mcu), so change them together.
 """
 
 import math
@@ -45,8 +43,8 @@ def build_twist_covariance(cov_cfg: dict) -> list[float]:
 class Odometry:
     """Stateful integrator returning raw pose/twist values (no message, no time).
 
-    Call update_robot() when /mobile_robot_info changes and integrate() on each /wheel_vels
-    sample; the caller turns the returned values into whatever message its
+    Call update_robot() when /mobile_robot_info changes and integrate() on each
+    wheel-speed sample (WheelAngles, from the wheels' /joint_states); the caller turns the returned values into whatever message its
     transport needs.
     """
 
@@ -106,3 +104,39 @@ class Odometry:
             "odom_frame": self._robot.get("odom_frame") or "odom",
             "base_frame": self._robot.get("base_frame") or "base_link",
         }
+
+
+class WheelAngles:
+    """The left and the right wheel's speeds from their angles in /joint_states.
+
+    smabo-mcu sends each wheel's joint (``wheel_joints`` of /mobile_robot_info,
+    left then right) with its angle in rad, counted since it started, as ROS 2's
+    joint_state_broadcaster does. The speed is the change of the angle over the
+    change of the stamp, times the wheel radius: a lost message does not lose
+    the distance, which a speed alone would.
+    """
+
+    def __init__(self) -> None:
+        self._last: tuple[float, float, float] | None = None    # left, right (rad), t (s)
+        self._joints: tuple = ()
+
+    def update(self, names, positions, t: float, joints=("left_wheel_joint", "right_wheel_joint"),
+               radius: float = 0.03) -> tuple[float, float, float] | None:
+        """One /joint_states (``name``, ``position``, stamp ``t`` in s): (v_left,
+        v_right in m/s, dt in s), or None: it has not the two wheels, it is the
+        first, or its stamp is not later than the last one's."""
+        names, joints = list(names), tuple(joints[:2])
+        if any(j not in names for j in joints):
+            return None
+        left, right = (float(positions[names.index(j)]) for j in joints)
+        if joints != self._joints:                  # other wheels: start again
+            self._joints, self._last = joints, None
+        last = self._last
+        if last is not None and t <= last[2]:
+            return None
+        self._last = (left, right, t)
+        if last is None:
+            return None
+        dt = t - last[2]
+        return (left - last[0]) * radius / dt, (right - last[1]) * radius / dt, dt
+

@@ -26,10 +26,10 @@ Composes, in one place:
 
 Arguments:
   robot        the robot configuration (default: $SMABO_ROBOT, else base).
-  odom_source  (app) where the wheel odometry comes from: app (smabo-app's /odom,
-               re-stamped in ROS time) | ros (integrated here from /wheel_vels; for
-               when smabo-app's "Compute odometry" is off or its /odom is not sent
-               outside: turn on "Wheel speeds (/wheel_vels)" there).
+  odom_source  (app) where the wheel odometry comes from: app (the /odom the server
+               hands out, integrated by smabo-mcu, re-stamped in ROS time) | ros
+               (integrated here from the wheels' /joint_states; for when the phone
+               does not send /odom outside).
   server_url      ws://<phone>:9090 of smabo-app's server (default: $SMABO_SERVER_URL).
                Empty: no bridge, so no robot topics (smabo-ros always reaches the
                robot through smabo-app).
@@ -116,7 +116,7 @@ def generate_launch_description():
         # --- robot model / TF: the robot configuration's URDF ---
         OpaqueFunction(function=_robot_model),
 
-        # --- odometry: /odom in ROS time + tf (smabo-app's, or from /wheel_vels here) ---
+        # --- odometry: /odom in ROS time + tf (smabo-app's, or from the wheels' /joint_states here) ---
         _include(nodes_pkg, "odom.launch.py", source=LaunchConfiguration("odom_source")),
 
         # --- the phone's server <-> ROS 2 ---

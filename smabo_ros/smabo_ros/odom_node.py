@@ -2,15 +2,15 @@
 
 Where the odometry comes from (parameter ``source``, bringup ``odom_source``):
 
-  app (default)  smabo-app's server integrates smabo-mcu's /wheel_vels
-                 (packages/smabo_server, odometry.dart). server_bridge puts its /odom
-                 into ROS as ``server/odom``, stamped with the phone's clock; this
-                 node republishes it on ``odom`` stamped with ROS time.
-  ros            this node integrates ``/wheel_vels`` itself (odometry_core, the same
-                 integration), with the wheel geometry the server tells
-                 (``/mobile_robot_info``). For when smabo-app does not compute the
-                 odometry or does not send it outside: like image processing, the
-                 phone sends the raw data (its "Wheel speeds (/wheel_vels)") instead.
+  app (default)  the /odom the server hands out, integrated by smabo-mcu (odom.py;
+                 the server computes none). server_bridge puts it into
+                 ROS as ``server/odom``, stamped with the sender's clock; this node
+                 republishes it on ``odom`` stamped with ROS time.
+  ros            this node integrates the wheels' angles in ``/joint_states`` itself
+                 (odometry_core, the same integration), with the wheel joints and
+                 geometry the server tells (``/mobile_robot_info``). For when the
+                 phone does not send that /odom outside: the wheels' /joint_states
+                 still come.
 
 Either way the stamp is ROS time, the clock Nav2 / SLAM / AMCL compare tf against.
 """
@@ -24,9 +24,11 @@ from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, qos_profile_sensor_data
 from tf2_ros import TransformBroadcaster
 
-from smabo_interfaces.msg import MobileRobotInfo, WheelVels
+from sensor_msgs.msg import JointState
+
+from smabo_interfaces.msg import MobileRobotInfo
 from smabo_ros.msgs import values
-from smabo_ros.odometry_core import Odometry as OdometryCore, build_pose_covariance, build_twist_covariance
+from smabo_ros.odometry_core import Odometry as OdometryCore, WheelAngles, build_pose_covariance, build_twist_covariance
 
 SOURCES = ("app", "ros")
 
@@ -74,7 +76,7 @@ class OdomNode(Node):
         self.declare_parameter("source", "app")
         self.declare_parameter("publish_tf", True)
         self.declare_parameter("input_topic", "server/odom")      # source:=app
-        self.declare_parameter("wheel_topic", "wheel_vels")       # source:=ros
+        self.declare_parameter("joint_topic", "joint_states")     # source:=ros
         self.declare_parameter("robot_topic", "mobile_robot_info")  # source:=ros
         self.declare_parameter("output_topic", "odom")
         val = lambda name: self.get_parameter(name).value  # noqa: E731
@@ -89,11 +91,13 @@ class OdomNode(Node):
             self.create_subscription(Odometry, val("input_topic"), self._on_odom, qos_profile_sensor_data)
         else:
             self._core = OdometryCore()
-            self.create_subscription(WheelVels, val("wheel_topic"), self._on_wheel, qos_profile_sensor_data)
+            self._wheels = WheelAngles()
+            self._robot: dict = {}
+            self.create_subscription(JointState, val("joint_topic"), self._on_joints, qos_profile_sensor_data)
             # kept by the bridge (latched): it comes even when this node starts later
             latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
             self.create_subscription(MobileRobotInfo, val("robot_topic"), self._on_robot, latched)
-        where = "smabo-app" if source == "app" else "/wheel_vels, computed here"
+        where = "smabo-app" if source == "app" else "the wheels' /joint_states, computed here"
         self.get_logger().info(f"smabo-ros odom node started (odometry from {where})")
 
     def _send(self, msg: Odometry) -> None:
@@ -106,12 +110,17 @@ class OdomNode(Node):
         self._send(msg)
 
     def _on_robot(self, msg: MobileRobotInfo) -> None:
-        self._core.update_robot(values(msg))
+        self._robot = values(msg)
+        self._core.update_robot(self._robot)
 
-    def _on_wheel(self, msg: WheelVels) -> None:
-        r = self._core.integrate(msg.left, msg.right, msg.dt)
-        if r is not None:
-            self._send(odometry_msg(r))
+    def _on_joints(self, msg: JointState) -> None:
+        joints = tuple(self._robot.get("wheel_joints") or ("left_wheel_joint", "right_wheel_joint"))
+        t = msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9
+        speeds = self._wheels.update(msg.name, msg.position, t, joints, self._robot.get("wheel_radius") or 0.03)
+        if speeds is not None:
+            r = self._core.integrate(*speeds)
+            if r is not None:
+                self._send(odometry_msg(r))
 
 
 def main(args=None) -> None:
