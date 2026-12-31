@@ -88,7 +88,7 @@ def test_moveit_plans_no_faster_than_the_robot():
     out = rl.fit_joint_limits(doc, {"joints": {"arm_joint_1": [-1, 1, 1.5], "arm_joint_2": [-1, 1, None],
                                                "head_pan": [-1, 1, 5.0]}})
     v = {k: j["max_velocity"] for k, j in out["joint_limits"].items()}
-    assert v == {"arm_joint_1": 1.5, "arm_joint_2": 2.0, "arm_joint_3": 2.0, "arm_joint_4": 2.0, "head_pan": 2.0}
+    assert v == {"arm_joint_1": 1.5, "arm_joint_2": 2.0, "arm_joint_3": 2.0, "arm_joint_4": 2.0, "head_pan": 2.0, "head_tilt": 2.0}
     assert doc["joint_limits"]["arm_joint_1"]["max_velocity"] == 2.0
 
 
