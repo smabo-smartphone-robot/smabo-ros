@@ -38,7 +38,7 @@ from smabo_ros import trajectory_goal
 # /joint_states stream so MoveIt has a complete state).
 _ALL_JOINTS = [
     "arm_joint_1", "arm_joint_2", "arm_joint_3", "arm_joint_4",
-    "head_pan", "left_hand", "right_hand",
+    "head_pan", "head_tilt", "left_hand", "right_hand",
 ]
 
 

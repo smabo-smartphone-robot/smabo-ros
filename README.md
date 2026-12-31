@@ -48,7 +48,7 @@ smabo-ros は、smabo-app のサーバーにつなぐ機能拡張の実装例の
 | `smabo_ros_bridge` | ament_python | `server_bridge`（smabo-app のサーバー ⇄ ROS 2。下記「smabo-app とのつなぎ方」）。トピックの表 `protocol_gen.py`（smabo-protocol の `gen.py` が生成） |
 | `smabo_ros`  | ament_python | `odom_node`（サーバーが配る `/odom` を ROS の時刻に直して `/odom`+tf。`odom_source:=ros` では車輪の `/joint_states` から自分で計算）、`servo_trajectory_bridge`（MoveIt の FollowJointTrajectory→`/joint_trajectory`。`/joint_states` を見て、目標に着いたら成功、着かなければ失敗を返す）、`webrtc_camera_node`（smabo-app の WebRTC 映像を終端し `sensor_msgs/Image`＝`/camera/image_raw` を publish）、`robot_model_server`（URDF / SRDF / メッシュを `/smabo/get_file` で rosbridge クライアントへ提供）、`llm_tools`（Nav2 と MoveIt2 を smabo-app の LLM のツールにする） |
 | `smabo_description` | ament_cmake | URDF/xacro ロボットモデル。smabo-hardware の STEP から生成したメッシュ（`scripts/split_smabo_meshes.py`）。共通の `base_link` に arm / hand / breadboard / tt_motor / neck を xacro 引数で取り付け。ロボットの構成（`robots/*.yaml`） |
-| `smabo_moveit_config` | ament_cmake | MoveIt2 設定（SRDF は xacro。`arm` グループ＝`arm_joint_1..3`（位置のみの IK）、`gripper`＝`arm_joint_4`、`head`＝`head_pan`（`mount:=neck` 時）） |
+| `smabo_moveit_config` | ament_cmake | MoveIt2 設定（SRDF は xacro。`arm` グループ＝`arm_joint_1..3`（位置のみの IK）、`gripper`＝`arm_joint_4`、`head`＝`head_pan`・`head_tilt`（`mount:=neck` 時）） |
 | `smabo_navigation` | ament_cmake | Nav2 設定（costmap は `/scan`、AMCL/SLAM、プレースホルダ地図）。`nav_manager`（SLAM↔AMCL 切替・地図保存）は `smabo_ros` |
 | `smabo_bringup` | ament_cmake | 起動 launch。`bringup.launch.py`（core: server_bridge＋rosbridge＋odom＋RSP＋camera＋robot_manager）・`nav.launch.py`（Nav2）・`plan.launch.py`（MoveIt2）と Docker 連携 |
 | `web/`（colcon の対象外） | Vite＋React | smabo-ros の操作画面（Navigation・Motion Plan）。Docker のイメージを作るときにビルドし、`smabo_ros` の `ui_server` が `:9091` で配る |
@@ -243,7 +243,7 @@ xacro smabo.urdf.xacro arm:=false hand:=true breadboard:=true mount:=neck
 | hand | `smabo_hand.xacro` | `hand_mount_link`、`left_hand` / `right_hand`（＋で前へ上がる） |
 | tt_motor | `smabo_tt_motor.xacro` | `chassis_link`、`left/right_wheel_joint`（半径 0.030 m、間隔 0.130 m） |
 | dg01d_e | `smabo_dg01d_e.xacro` | `chassis_link`、`left/right_wheel_joint`（半径 0.030 m、間隔 0.128 m）、`lidar_mount_link`、`laser`（LD19 のスキャン面、`base_link` の上 0.1333 m） |
-| neck | `smabo_neck.xacro` | `pan_stand_link`（根）→ `head_pan` → `pan_link` → `base_link` |
+| neck | `smabo_neck.xacro` | `pan_stand_link`（根）→ `head_pan` → `pan_link` → `head_tilt` → `tilt_link` → `base_link` |
 
 SG90・MG996R・TT モータ・DG01D-E・車輪・キャスター・LD19 は STEP に無いため、簡易形状でメッシュに含めています。
 メッシュの再生成は `python3 smabo_description/scripts/split_smabo_meshes.py smabo_description/meshes`。
@@ -553,7 +553,7 @@ mypy smabo_ros/smabo_ros smabo_ros_bridge/smabo_ros_bridge     # 型（設定は
   `/joint_trajectory`（`trajectory_msgs/JointTrajectory`）へ転送するだけ。時間追従はマイコン側が行う。
   `simulate:=true` のときのみ `/joint_states` を疑似配信。
 - ロボットモデル（`smabo_description`）は smabo-mcu の関節名・角度範囲・車輪ジオメトリに整合
-  （`arm_joint_1..4`・`head_pan`・`left/right_hand`、`wheel_separation=0.13`）。
+  （`arm_joint_1..4`・`head_pan`・`head_tilt`・`left/right_hand`、`wheel_separation=0.13`）。
 - マイコン側（smabo-mcu）は smabo-app のサーバーにつなぎます（`server_url` を空にした構成では、マイコンの
   `server.host` を PC にすると rosbridge につながります）。接続時に送信トピックを advertise・受信トピックを subscribe します。`/scan` は LD06 を UART 直結し
   `modes.lidar` で配信（`lidar_ld06.py`）。詳細は smabo-mcu の README を参照。

@@ -5,7 +5,7 @@
 
   Groups: `arm` is the 3-DOF arm_joint_1..3 chain (arm_base_link -> arm_tool0,
   position-only IK, see kinematics.yaml); `gripper` is arm_joint_4 (-90 deg
-  closed .. +90 deg open); `head` is head_pan (mount:=neck). The side hands
+  closed .. +90 deg open); `head` is head_pan + head_tilt (mount:=neck). The side hands
   (left_hand/right_hand) are not planned by MoveIt; they are commanded directly
   via /joint_trajectory (smabo-web Servo tab).
 -->
@@ -112,14 +112,18 @@
   <xacro:if value="${mount == 'neck'}">
     <group name="head">
       <joint name="head_pan"/>
+      <joint name="head_tilt"/>
     </group>
 
     <group_state name="center" group="head">
       <joint name="head_pan" value="0"/>
+      <joint name="head_tilt" value="0"/>
     </group_state>
 
     <disable_collisions link1="pan_stand_link" link2="pan_link"  reason="Adjacent"/>
     <disable_collisions link1="pan_link" link2="base_link"       reason="Adjacent"/>
+    <disable_collisions link1="pan_link" link2="tilt_link"       reason="Adjacent"/>
+    <disable_collisions link1="tilt_link" link2="base_link"      reason="Adjacent"/>
     <disable_collisions link1="pan_stand_link" link2="base_link" reason="Never"/>
   </xacro:if>
 
