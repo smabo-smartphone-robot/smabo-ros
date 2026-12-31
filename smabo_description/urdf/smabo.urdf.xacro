@@ -10,7 +10,7 @@
         tt_motor : mobile chassis with TT motors underneath (smabo_tt_motor.xacro)
         dg01d_e  : mobile chassis with DG01D-E motors (encoders) underneath and
                    the LD19 lidar on top (smabo_dg01d_e.xacro)
-        neck     : floor-standing pan stand that turns the base (smabo_neck.xacro)
+        neck     : floor-standing pan-tilt stand that turns the base (smabo_neck.xacro)
     phone_top:=left|right   where the phone's top edge is in the holder, seen from
                             the robot (imu_link, camera_link: smabo_base.xacro)
 
@@ -19,6 +19,7 @@
   Meshes come from the smabo-hardware CAD (scripts/split_smabo_meshes.py).
   Joint names and limits mirror smabo-mcu config.py (servos -90..+90 deg):
     arm_joint_1..4 (arm_joint_4 = gripper), left_hand, right_hand, head_pan,
+    head_tilt (-10..+10 deg),
     left/right_wheel_joint (dc.wheel_radius = 0.030 m)
 
   Frames: base_link is the URDF root (with mount:=neck the root is

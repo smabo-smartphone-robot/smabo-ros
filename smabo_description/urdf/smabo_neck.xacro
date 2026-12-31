@@ -1,14 +1,20 @@
 <?xml version="1.0"?>
 <!--
-  smabo neck: floor-standing pan stand (MG996R) that turns the whole smabo base.
+  smabo neck: floor-standing pan-tilt stand (two MG996R) that turns the whole
+  smabo base left/right (pan) and up/down (tilt).
   Meshes split from smabo-hardware/step/assembly/smabo_neck.step by
   scripts/split_smabo_meshes.py.
 
   Links (STEP parts):
     pan_stand_link : pan_stand_left/right + MG996R (simplified). URDF root, on the floor.
-    pan_link       : pan_plate_top + pan_adapter; carries base_link (fixed)
-  Joint head_pan (-90..+90 deg) about z through the MG996R shaft; 0 = the STEP
+    pan_link       : pan_plate_top + pan_adapter; carries tilt_link
+    tilt_link      : no mesh; carries base_link (fixed)
+  Joint head_pan (-90..+90 deg) about z through the pan MG996R shaft; 0 = the STEP
   pose (smabo facing +x of the stand).
+  Joint head_tilt (-10..+10 deg) about y through the tilt MG996R shaft (the
+  tilt_post stub), 5 mm behind the pan axis and 28 mm above the bottom of the
+  base; the tilt parts hit each other past +-10 deg (smabo-hardware neck/mg996r).
+  The meshes are still those of the pan-only smabo_neck.step.
 -->
 <robot xmlns:xacro="http://www.ros.org/wiki/xacro">
 
@@ -24,10 +30,20 @@
       <limit lower="${-smabo_deg90}" upper="${smabo_deg90}" effort="1.0" velocity="2.0"/>
     </joint>
 
-    <joint name="pan_mount_joint" type="fixed">
+    <link name="tilt_link"/>
+
+    <joint name="head_tilt" type="revolute">
       <parent link="pan_link"/>
+      <child  link="tilt_link"/>
+      <origin xyz="-0.005 0 0.043" rpy="0 0 0"/>
+      <axis xyz="0 1 0"/>
+      <limit lower="${-radians(10)}" upper="${radians(10)}" effort="1.0" velocity="2.0"/>
+    </joint>
+
+    <joint name="tilt_mount_joint" type="fixed">
+      <parent link="tilt_link"/>
       <child  link="${child}"/>
-      <origin xyz="0 0 0.015" rpy="0 0 0"/>
+      <origin xyz="0.005 0 -0.028" rpy="0 0 0"/>
     </joint>
   </xacro:macro>
 
